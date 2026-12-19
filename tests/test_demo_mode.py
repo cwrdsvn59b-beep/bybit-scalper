@@ -84,3 +84,16 @@ def test_demo_skips_subaccount_equity_check():
     assert live_blockers(cfg, **kw) == []
     cfg.demo = False
     assert any("субсчёт" in r for r in live_blockers(cfg, **kw))
+
+
+def test_demo_skips_available_margin_floor():
+    from bybit_scalper.config import load_settings
+    from bybit_scalper.decimals import D
+    from bybit_scalper.live_gate import live_blockers
+    cfg = load_settings("config/demo.yaml", mode="live")
+    kw = dict(margin_verified=True, margin_mode="cross", leverage=D("2"), equity=D("154662"), available=D("60000"),
+              funding_ok=True, clock_skew_ms=0, position_open=False)
+    assert live_blockers(cfg, **kw) == []
+    cfg.demo = False
+    cfg.allocated_capital = "154662"
+    assert any("доступная маржа" in r for r in live_blockers(cfg, **kw))

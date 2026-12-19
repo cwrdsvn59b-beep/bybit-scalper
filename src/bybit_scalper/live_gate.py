@@ -48,6 +48,7 @@ def live_blockers(
             "Для live нужен отдельный субсчёт примерно равный allocated_capital, "
             "иначе cross-ликвидация задевает лишние средства"
         )
-    if not position_open and available < equity * _AVAILABLE_FLOOR:
+    # Demo accounts hold several coins as collateral, so available USDT margin is naturally lower.
+    if not position_open and available < equity * _AVAILABLE_FLOOR and not cfg.demo:
         reasons.append("при пустой позиции доступная маржа сильно меньше equity")
     return reasons

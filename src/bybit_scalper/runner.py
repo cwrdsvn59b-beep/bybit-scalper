@@ -499,7 +499,19 @@ def _stream_loop_impl(cfg: Settings, private: bool, prepared_broker=None) -> Non
             store.close()
             raise SystemExit("Обнаружены неизвестные входные заявки. Нужна ручная сверка субсчёта.")
         engine.on_reconnect()
-    engine.note_clock(int(time.time() * 1000), server_ms)
+    if private:
+        # server_ms from load_context is stale by now (slow startup calls). Measure skew fresh,
+        # against the midpoint of the request, so request latency is not counted as clock skew.
+        try:
+            t0 = int(time.time() * 1000)
+            fresh = broker.server_time_ms()
+            t1 = int(time.time() * 1000)
+            engine.note_clock((t0 + t1) // 2, fresh)
+        except Exception as exc:
+            log.warning("не удалось перепроверить время сервера: %s", exc)
+            engine.note_clock(int(time.time() * 1000), server_ms)
+    else:
+        engine.note_clock(int(time.time() * 1000), server_ms)
     if cfg.mode == "live":
         reasons = live_blockers(
             cfg,
@@ -741,11 +753,13 @@ def _shutdown(engine: Engine) -> None:
 
 def _refresh_public(session, cfg: Settings, engine: Engine, funding_rate: Decimal, next_funding: int):
     try:
-        engine.note_request(int(time.time() * 1000))
+        t0 = int(time.time() * 1000)
+        engine.note_request(t0)
         server = session.get_server_time()
+        t1 = int(time.time() * 1000)
         nano = (server.get("result") or {}).get("timeNano")
-        server_ms = int(nano) // 1_000_000 if nano else int(time.time() * 1000)
-        engine.note_clock(int(time.time() * 1000), server_ms)
+        server_ms = int(nano) // 1_000_000 if nano else (t0 + t1) // 2
+        engine.note_clock((t0 + t1) // 2, server_ms)
         tick = session.get_tickers(category=cfg.category, symbol=cfg.symbol)
         row = ((tick.get("result") or {}).get("list") or [{}])[0]
         return D(row.get("fundingRate") or "0"), int(row.get("nextFundingTime") or 0)
