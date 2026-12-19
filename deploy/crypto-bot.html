@@ -122,7 +122,7 @@
   <div class="card">
     <h2 id="scTitle">Скальпер Bybit</h2>
     <div id="scState" class="mut">Загружаю…</div>
-    <p class="note">Второй бот на этом сервере: скальпинг BTCUSDT на Bybit по реальным ценам. Обновляется каждые 30 секунд.</p>
+    <p class="note">Второй бот на этом сервере: скальпинг BTCUSDT или ETHUSDT (выбор в настройках) на Bybit по реальным ценам. Обновляется каждые 30 секунд.</p>
   </div>
   <div class="card">
     <h2>Настройки стратегии скальпера</h2>
@@ -149,7 +149,7 @@
       <button class="btn sec" id="scPaper">Вернуть на бумагу</button>
       <span id="scMsg" class="mut"></span>
     </div>
-    <p class="note">Ключ создаётся на Bybit → API (для демо — внутри Demo Trading): права «Контракты — ордера и позиции», <b>без вывода</b>, с привязкой к IP 78.141.210.201. Для BTCUSDT поставь: маржа Cross, режим One-Way, плечо 1x или 2x. <b>Основной счёт</b> откроется после 20 сделок на демо с итогом в плюс; баланс на нём должен совпадать с «Депозитом бота» (лучше отдельный субсчёт). У каждого счёта своя история сделок.</p>
+    <p class="note">Ключ создаётся на Bybit → API (для демо — внутри Demo Trading): права «Контракты — ордера и позиции», <b>без вывода</b>, с привязкой к IP 78.141.210.201. Для выбранной пары поставь: маржа Cross, режим One-Way, плечо 1x или 2x. <b>Основной счёт</b> откроется после 20 сделок на демо с итогом в плюс; баланс на нём должен совпадать с «Депозитом бота» (лучше отдельный субсчёт). У каждого счёта своя история сделок.</p>
   </div>
   <div class="card"><h2>Последний отчёт</h2><div class="scroll"><pre id="scReport" style="font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;margin:0">—</pre></div></div>
   <div class="card"><h2>Журнал (новые строки сверху)</h2><div class="scroll" style="max-height:520px"><pre id="scLog" style="font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;margin:0;color:#c8ccd4">—</pre></div></div>

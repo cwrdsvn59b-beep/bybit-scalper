@@ -237,6 +237,7 @@ const SC_MIN_TRADES = 20;
 // key, label, type, min, max, default, hint. Limits mirror the bot's own validation (risk ≤1%, leverage ≤2).
 const SC_FIELDS = [
   ["allocated_capital", "Депозит бота, USDT", "num", 10, 1e7, 10000, "Сумма, от которой бот считает риск. На основном счёте баланс должен быть примерно равен ей (±5%)"],
+  ["symbol", "Пара", "sel", ["BTCUSDT", "ETHUSDT"], null, "BTCUSDT", "У каждой пары своя история сделок. Настройки подобраны под BTC — ETH сначала проверь на бумаге или демо"],
   ["direction", "Направление", "sel", ["both", "long", "short"], null, "both", "both = лонг и шорт, long = только лонг, short = только шорт"],
   ["risk_pct", "Риск на сделку, доля", "num", 0.0001, 0.01, 0.001, "0.001 = 0,1% депозита теряется при срабатывании стопа"],
   ["daily_loss_pct", "Дневной лимит убытка, доля", "num", 0.001, 0.01, 0.01, "После него бот не входит до следующего дня"],
@@ -257,7 +258,7 @@ const SC_FIELDS = [
   ["max_hold_sec", "Макс. время в сделке, сек", "int", 30, 86400, 300, ""],
   ["entry_timeout_sec", "Ожидание лимитного входа, сек", "int", 1, 60, 3, ""],
   ["max_spread_bps", "Макс. спред, б.п.", "num", 0.5, 50, 8, ""],
-  ["min_depth_qty", "Мин. глубина стакана, BTC", "num", 0.001, 100, 0.01, ""],
+  ["min_depth_qty", "Мин. глубина стакана, в монетах", "num", 0.001, 100, 0.01, ""],
   ["slippage_bps", "Проскальзывание в расчёте, б.п.", "num", 0, 20, 1, ""],
   ["entry_fee_assumption", "Комиссия входа в расчёте", "sel", ["maker", "taker"], null, "maker", "taker = строже, меньше сделок"]
 ];
@@ -266,7 +267,7 @@ const SC_PRESETS = {
   base: { label: "Базовый", v: {} },
   active: { label: "Активный", v: { risk_pct: 0.002, daily_loss_pct: 0.01, max_consecutive_losses: 5, pause_after_losses_sec: 900, atr_min_pct: 0.00003, pullback_atr_below: 0.8, pullback_atr_above: 0.4, stop_atr_buffer: 0.15, reward_multiple: 0.8, swing_max_age: 45, max_spread_bps: 10 } }
 };
-for (const p of Object.values(SC_PRESETS)){ const full = {}; for (const f of SC_FIELDS) full[f[0]] = f[5]; p.v = Object.assign(full, p.v); delete p.v.allocated_capital; }
+for (const p of Object.values(SC_PRESETS)){ const full = {}; for (const f of SC_FIELDS) full[f[0]] = f[5]; p.v = Object.assign(full, p.v); delete p.v.allocated_capital; delete p.v.symbol; }
 const rj = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch(e){ return d; } };
 function wj(f, obj, mode){ fs.mkdirSync(SC_DATA, { recursive: true }); const tmp = f + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(obj), { mode: mode || 0o644 }); fs.renameSync(tmp, f); }
 const readScalperKeys = net => { const k = rj(SC_KEYF[net], {}); return { apiKey: k.apiKey || "", apiSecret: k.apiSecret || "" }; };
@@ -318,15 +319,16 @@ async function bybitCheck(net, keys){
   const bal = await bybitPriv(net, keys, "/v5/account/wallet-balance", { accountType: "UNIFIED" });
   const row = (bal.list || [])[0] || {};
   const info = await bybitPriv(net, keys, "/v5/account/info", {});
-  const pos = await bybitPriv(net, keys, "/v5/position/list", { category: "linear", symbol: "BTCUSDT" });
+  const sym = scSettings().symbol;
+  const pos = await bybitPriv(net, keys, "/v5/position/list", { category: "linear", symbol: sym });
   const p0 = (pos.list || [])[0] || {};
   const problems = [];
   const equity = Number(row.totalEquity || 0), lev = Number(p0.leverage || 0);
   if (!(equity > 0)) problems.push(`на ${where} нет средств`);
   if (info.marginMode && info.marginMode !== "REGULAR_MARGIN") problems.push("режим маржи должен быть Cross (кросс), сейчас " + info.marginMode);
   if ((pos.list || []).some(q => Number(q.positionIdx) === 1 || Number(q.positionIdx) === 2)) problems.push("режим позиций должен быть One-Way (односторонний), включён Hedge");
-  if (!(lev > 0 && lev <= 2)) problems.push(`плечо BTCUSDT должно быть 1x или 2x, сейчас ${lev || "не задано"}x`);
-  if (Number(p0.tradeMode || 0) !== 0) problems.push("для BTCUSDT включена изолированная маржа — нужна кросс");
+  if (!(lev > 0 && lev <= 2)) problems.push(`плечо ${sym} должно быть 1x или 2x, сейчас ${lev || "не задано"}x`);
+  if (Number(p0.tradeMode || 0) !== 0) problems.push(`для ${sym} включена изолированная маржа — нужна кросс`);
   if (net === "live"){
     const dep = Number(scSettings().allocated_capital);
     if (equity > 0 && (dep > equity || equity > dep * 1.05)) problems.push(`на счёте ${equity.toFixed(2)} USDT, а депозит бота в настройках ${dep} — они должны совпадать (±5%). Заведи субсчёт с нужной суммой или поменяй депозит`);
@@ -503,6 +505,8 @@ const server = http.createServer(async (req, res) => {
       let x; try { x = JSON.parse(await body(req)); } catch(e){ return json(res, 400, { error: "не JSON" }); }
       const v = scValidate(x.values || {});
       if (v.errs.length) return json(res, 400, { error: "проверь: " + v.errs.join("; ") });
+      if (scalperModeInfo().mode === "live" && v.out.symbol !== undefined && v.out.symbol !== scSettings().symbol)
+        return json(res, 400, { error: "на основном счёте пара меняется только через «Вернуть на бумагу» — иначе открытая позиция останется без присмотра бота" });
       if (scalperModeInfo().mode === "live" && v.out.allocated_capital !== undefined && v.out.allocated_capital !== scSettings().allocated_capital)
         return json(res, 400, { error: "на основном счёте депозит меняется только через «Вернуть на бумагу» → новая проверка ключей" });
       wj(SC_SET, Object.assign(rj(SC_SET, {}), v.out));

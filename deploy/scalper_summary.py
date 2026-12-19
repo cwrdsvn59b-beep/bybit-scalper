@@ -40,7 +40,19 @@ def current_mode() -> str:
 
 
 MODE = current_mode()
-DB = DBS[MODE]
+SYMBOL = _json(D_ + "settings.json", {}).get("symbol", "BTCUSDT")
+if SYMBOL not in ("BTCUSDT", "ETHUSDT"):
+    SYMBOL = "BTCUSDT"
+
+
+def db_for(path, symbol):
+    if symbol == "BTCUSDT":
+        return path
+    stem, dot, ext = path.rpartition(".")
+    return f"{stem}-{symbol[:-4].lower()}.{ext}"
+
+
+DB = db_for(DBS[MODE], SYMBOL)
 CFG = CFGS[MODE]
 
 
@@ -62,16 +74,17 @@ def start_equity() -> Decimal:
 
 def write_demo_stats() -> None:
     """Demo results for the panel: the main account unlocks only after a profitable demo."""
-    out = {"trades": 0, "pnl": 0.0, "wins": 0}
-    try:
-        con = sqlite3.connect(f"file:{DBS['demo']}?mode=ro", uri=True, timeout=5)
+    pn = []
+    for sym in ("BTCUSDT", "ETHUSDT"):
         try:
-            pn = [Decimal(r[0]) for r in con.execute("SELECT pnl FROM trades")]
-        finally:
-            con.close()
-        out = {"trades": len(pn), "pnl": float(sum(pn, Decimal("0"))), "wins": sum(1 for p in pn if p > 0)}
-    except sqlite3.Error:
-        pass
+            con = sqlite3.connect(f"file:{db_for(DBS['demo'], sym)}?mode=ro", uri=True, timeout=5)
+            try:
+                pn += [Decimal(r[0]) for r in con.execute("SELECT pnl FROM trades")]
+            finally:
+                con.close()
+        except sqlite3.Error:
+            pass
+    out = {"trades": len(pn), "pnl": float(sum(pn, Decimal("0"))), "wins": sum(1 for p in pn if p > 0)}
     try:
         with open(D_ + "demo-stats.tmp", "w") as f:
             json.dump(out, f)
@@ -100,7 +113,7 @@ def main() -> int:
         except sqlite3.Error:
             funding = Decimal("0")
     except sqlite3.Error as exc:
-        print(f"=== СЧЁТ СКАЛЬПЕРА ({title}) ===\nБаза сделок пока недоступна: {exc}\n")
+        print(f"=== СЧЁТ СКАЛЬПЕРА · {SYMBOL} ({title}) ===\nБаза сделок пока недоступна: {exc}\n")
         return 0
     finally:
         try:
@@ -113,7 +126,7 @@ def main() -> int:
     wins = [p for p in pnls if p > 0]
     losses = [p for p in pnls if p <= 0]
     now = dep + total
-    print(f"=== СЧЁТ СКАЛЬПЕРА ({title}) ===")
+    print(f"=== СЧЁТ СКАЛЬПЕРА · {SYMBOL} ({title}) ===")
     if dep > 0:
         print(f"Депозит на старте:   {dep:,.2f} USDT".replace(",", " "))
         print(f"Сейчас на счёте:     {now:,.2f} USDT".replace(",", " "))

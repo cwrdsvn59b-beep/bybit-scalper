@@ -71,6 +71,16 @@ RUN_CFG = DATA + "run.yaml"
 WATCHED = (MODE_FILE, KEYS_FILE, LIVE_KEYS_FILE, SETTINGS_FILE)
 BASE = {"paper": "config/default.yaml", "demo": "config/demo.yaml", "live": "config/live.yaml"}
 LIVE_MIN_TRADES = 20
+# Per-symbol defaults; the bot re-reads tick and lot sizes from Bybit at start, these are only fallbacks.
+SYMBOLS = {"BTCUSDT": {}, "ETHUSDT": {"eth_enabled": True, "tick_size": "0.01", "qty_step": "0.01", "min_qty": "0.01"}}
+
+
+def db_for(base_db, symbol):
+    """Each symbol keeps its own trade history: data/state.db -> data/state-eth.db."""
+    if symbol == "BTCUSDT":
+        return base_db
+    stem, dot, ext = base_db.rpartition(".")
+    return f"{stem}-{symbol[:-4].lower()}.{ext}"
 
 
 def _stamp(path):
@@ -117,6 +127,11 @@ def _build_config(mode):
     if not isinstance(user, dict) or not user:
         return base
     merged = dict(raw)
+    symbol = user.get("symbol", "BTCUSDT")
+    if symbol in SYMBOLS:
+        merged["symbol"] = symbol
+        merged.update(SYMBOLS[symbol])
+        merged["state_db"] = db_for(raw["state_db"], symbol)
     allowed = set(raw) | {"direction"}
     for k, v in user.items():
         if k in allowed and k not in {"mode", "state_db", "testnet", "demo", "symbol", "category", "eth_enabled"}:
