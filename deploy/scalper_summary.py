@@ -104,7 +104,7 @@ def main() -> int:
     title = NAMES[MODE]
     try:
         con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
-        if MODE != "paper":
+        if MODE == "live":  # demo: the whole demo balance is virtual, show the bot's own deposit
             row = con.execute("SELECT start_equity FROM daily ORDER BY day LIMIT 1").fetchone()
             dep = Decimal(row[0]) if row else Decimal("0")
         rows = con.execute("SELECT ts, side, qty, entry, exit, pnl, fees, reason FROM trades ORDER BY id").fetchall()
