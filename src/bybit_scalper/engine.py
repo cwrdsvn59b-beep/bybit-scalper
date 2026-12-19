@@ -810,6 +810,8 @@ class Engine:
     def _block(self, reason: BlockReason, note: str = "") -> None:
         if self.block in _HARD and reason not in _HARD:
             return
+        if self.block == reason and self.block_note == note:
+            return  # unchanged: avoid two disk commits on every market update while blocked
         self.block = reason
         self.block_note = note
         self.store.set_kv("block", reason.value)
@@ -818,6 +820,8 @@ class Engine:
     def _clear_block(self) -> None:
         if self.store.get_kv("daily_stop_day") == self.day and self.day:
             self._block(BlockReason.DAILY, "daily_loss")
+            return
+        if self.block == BlockReason.NONE and not self.block_note:
             return
         self.block = BlockReason.NONE
         self.block_note = ""

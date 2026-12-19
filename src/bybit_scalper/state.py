@@ -61,6 +61,7 @@ class StateStore:
             raise
         self._transaction_depth = 0
         self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=NORMAL")  # WAL-safe; no fsync per commit
         self._init()
 
     def _init(self) -> None:

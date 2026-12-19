@@ -14,6 +14,7 @@ from bybit_scalper.runner import (
     run_live,
     run_offline,
     run_paper,
+    run_demo,
     run_testnet,
 )
 
@@ -42,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
         ("paper", "config/default.yaml"),
         ("testnet", "config/testnet.yaml"),
         ("live", "config/live.yaml"),
+        ("demo", "config/demo.yaml"),
         ("report", "config/default.yaml"),
         ("collect", "config/default.yaml"),
         ("replay", "config/default.yaml"),
@@ -52,12 +54,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "live" and os.environ.get("LIVE_CONFIRM") != "YES":
         print("Реальная торговля не запускается автоматически. Нужна переменная LIVE_CONFIRM=YES.")
         return 2
-    if args.cmd in {"testnet", "live"} and (
+    if args.cmd in {"testnet", "live", "demo"} and (
         not os.environ.get("BYBIT_API_KEY") or not os.environ.get("BYBIT_API_SECRET")
     ):
         print("Нужны BYBIT_API_KEY и BYBIT_API_SECRET. В файлы проекта их записывать нельзя.")
         return 2
-    mode = None if args.cmd in {"report", "collect", "replay"} else args.cmd
+    mode = None if args.cmd in {"report", "collect", "replay"} else ("live" if args.cmd == "demo" else args.cmd)
     cfg = load_settings(args.config, mode=mode)
     if args.cmd == "offline":
         print(run_offline(cfg))
@@ -70,6 +72,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "live":
         run_live(cfg)
+        return 0
+    if args.cmd == "demo":
+        if not cfg.demo:
+            print("config для demo должен содержать demo: true")
+            return 2
+        run_demo(cfg)
         return 0
     if args.cmd == "collect":
         try:

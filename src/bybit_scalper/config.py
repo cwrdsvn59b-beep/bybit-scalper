@@ -59,6 +59,7 @@ class Settings:
     min_qty: object
     min_notional: object
     train_ratio: object
+    direction: str = "both"
 
     def d(self, name: str):
         return D(getattr(self, name))
@@ -113,6 +114,8 @@ def load_settings(path: str | Path, mode: str | None = None) -> Settings:
             raise ValueError(f"{name}: требуется конечное положительное число")
     if not D('0') < cfg.d('train_ratio') < D('1'):
         raise ValueError("train_ratio должен лежать между 0 и 1")
+    if cfg.direction not in {"both", "long", "short"}:
+        raise ValueError("direction: допустимо both, long или short")
     if not cfg.d("allocated_capital").is_finite() or cfg.d("allocated_capital") <= 0:
         raise ValueError("allocated_capital: требуется конечное положительное число")
     if not cfg.d("adverse_reserve_bps").is_finite() or cfg.d("adverse_reserve_bps") < 0:

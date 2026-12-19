@@ -42,7 +42,7 @@ def live_blockers(
         return reasons
     if allocated > equity:
         reasons.append("allocated_capital больше equity счёта")
-    elif equity > allocated * _EQUITY_SLACK:
+    elif equity > allocated * _EQUITY_SLACK and not cfg.demo:
         reasons.append(
             "на счёте больше денег, чем выделенный капитал. "
             "Для live нужен отдельный субсчёт примерно равный allocated_capital, "

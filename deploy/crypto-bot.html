@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Крипто-бот · фьючерсы Binance · тестовый режим</title>
+<style>
+  :root{--bg:#0f1115;--panel:#171a21;--line:#262a33;--text:#e6e8ec;--mut:#8b93a1;--acc:#4f8cff;--up:#22c55e;--dn:#ef4444;--warn:#f5a524}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--text)}
+  header{display:flex;align-items:center;gap:16px;padding:14px 22px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:17px;margin:0;font-weight:600}
+  .badge{font-size:12px;padding:3px 9px;border-radius:99px;background:#22314f;color:#9cc0ff}
+  nav{display:flex;gap:4px;margin-left:auto}
+  nav button{background:none;border:1px solid transparent;color:var(--mut);padding:7px 14px;border-radius:8px;cursor:pointer;font:inherit}
+  nav button.on{color:var(--text);background:var(--panel);border-color:var(--line)}
+  #opTable{font-size:12.5px}#opTable th,#opTable td{padding:6px 5px}
+  main{max-width:1440px;margin:0 auto;padding:20px 22px 60px}
+  section{display:none}section.on{display:block}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:16px}
+  .card h2{font-size:14px;margin:0 0 12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+  label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mut)}
+  input,select{background:#0c0e12;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:7px 9px;font:inherit;min-width:90px}
+  input[type=checkbox]{min-width:0}
+  .btn{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer}
+  .btn.sec{background:#2a2f3a}.btn.red{background:var(--dn)}.btn:disabled{opacity:.5;cursor:default}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .stat{background:#0c0e12;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .stat b{display:block;font-size:19px;margin-top:2px;font-variant-numeric:tabular-nums}
+  .stat>span{font-size:12px;color:var(--mut)}
+  .up{color:var(--up)}.dn{color:var(--dn)}.mut{color:var(--mut)}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--mut);font-weight:500;font-size:12px}
+  .scroll{max-height:380px;overflow:auto}
+  canvas{width:100%;height:240px;display:block}
+  #log{font:12px/1.5 ui-monospace,Consolas,monospace;max-height:260px;overflow:auto;white-space:pre-wrap;color:#c8ccd4}
+  .status{display:inline-flex;align-items:center;gap:7px;font-weight:600}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--mut)}.dot.on{background:var(--up);box-shadow:0 0 8px var(--up)}
+  .note{color:var(--mut);font-size:12.5px;margin:6px 0 0}
+  .warn{color:var(--warn)}
+  .pill{font-size:11px;padding:2px 7px;border-radius:6px;font-weight:600}
+  .pill.L{background:#123524;color:var(--up)}.pill.S{background:#3a1616;color:var(--dn)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Крипто-бот</h1><span class="badge">Фьючерсы Binance · виртуальные деньги</span>
+  <span class="badge" id="hdrStrat" style="background:#2a2f3a;color:#c8ccd4"></span>
+  <nav>
+    <button data-tab="opt" class="on">Оптимизатор</button>
+    <button data-tab="bt">Бэктест</button>
+    <button data-tab="live">Бот</button>
+    <button data-tab="set">Настройки</button>
+    <button data-tab="scalp" id="navScalp" style="display:none">Скальпер Bybit</button>
+  </nav>
+</header>
+<main>
+
+<!-- ===== OPTIMIZER ===== -->
+<section id="opt" class="on">
+  <div class="card">
+    <h2>Подбор стратегии</h2>
+    <div class="row">
+      <label>История<select id="opDays"><option value="365" selected>1 год</option><option value="730">2 года</option></select></label>
+      <button class="btn" id="opRun">Запустить оптимизатор</button>
+      <span id="opStatus" class="mut"></span>
+    </div>
+    <p class="note">Перебирает 3 стратегии (пересечение EMA, пробой канала, возврат к среднему), таймфреймы 1h и 4h, стопы и способы выхода: всего 720 вариантов, с комиссиями и плечом из настроек.<br>
+    Чтобы не подгонять под историю, настройки подбираются на первых <b>2/3 периода</b> («обучение»), а потом проверяются на последней <b>1/3</b>, которую оптимизатор не видел («проверка»). Доверять стоит только вариантам, которые заработали и там, и там.</p>
+  </div>
+  <div id="opOut" style="display:none">
+    <div class="card"><h2>Итог</h2><div id="opSummary"></div></div>
+    <div class="card"><h2>Лучшие 20 вариантов по обучению</h2><div class="scroll" style="max-height:none"><table id="opTable"></table></div>
+      <p class="note">✓ — вариант прибыльный и на проверке (Profit factor от 1.1 и хотя бы 5 сделок). «Применить» переносит стратегию и все её настройки в бота.</p></div>
+  </div>
+</section>
+
+<!-- ===== BACKTEST ===== -->
+<section id="bt">
+  <div class="card">
+    <h2>Проверка текущей стратегии на истории</h2>
+    <div class="row">
+      <label>Период<select id="btDays"><option value="90">3 месяца</option><option value="180">6 месяцев</option><option value="365" selected>1 год</option><option value="730">2 года</option></select></label>
+      <button class="btn" id="btRun">Запустить бэктест</button>
+      <span id="btStatus" class="mut"></span>
+    </div>
+    <p class="note">Тестирует стратегию из вкладки «Настройки». Учитываются комиссия, плечо, стоп-лосс, трейлинг-стоп и ROI. Ставки финансирования (funding) не учитываются.</p>
+  </div>
+  <div id="btOut" style="display:none">
+    <div class="card"><h2>Итог</h2><div class="stats" id="btStats"></div></div>
+    <div class="card"><h2>Кривая баланса</h2><canvas id="btChart"></canvas></div>
+    <div class="card"><h2>По парам</h2><div class="scroll"><table id="btPairs"></table></div></div>
+    <div class="card"><h2>Сделки</h2><div class="scroll"><table id="btTrades"></table></div></div>
+  </div>
+</section>
+
+<!-- ===== LIVE ===== -->
+<section id="live">
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <span class="status"><span class="dot" id="lvDot"></span><span id="lvState">Остановлен</span></span>
+      <div class="row">
+        <button class="btn" id="lvStart">Запустить бота</button>
+        <button class="btn sec" id="lvStop" disabled>Остановить</button>
+        <button class="btn red" id="lvReset">Сбросить счёт</button>
+      </div>
+    </div>
+    <p class="note">Бот торгует виртуальным балансом по реальным ценам и проверяет рынок раз в минуту. После закрытия каждой свечи пишет в журнал, что видит по каждой паре. Работает, пока вкладка открыта (можно свернуть) и компьютер не спит.</p>
+    <p class="note warn" id="lvWake"></p>
+  </div>
+  <div class="card"><h2>Счёт</h2><div class="stats" id="lvStats"></div></div>
+  <div class="card"><h2>Открытые позиции</h2><div class="scroll"><table id="lvOpen"></table></div></div>
+  <div class="card"><h2>Закрытые сделки</h2><div class="scroll"><table id="lvClosed"></table></div></div>
+  <div class="card"><h2>Журнал</h2><div id="log"></div></div>
+</section>
+
+<!-- ===== SCALPER (server only) ===== -->
+<section id="scalp">
+  <div class="card">
+    <h2 id="scTitle">Скальпер Bybit</h2>
+    <div id="scState" class="mut">Загружаю…</div>
+    <p class="note">Второй бот на этом сервере: скальпинг BTCUSDT на Bybit по реальным ценам. Обновляется каждые 30 секунд.</p>
+  </div>
+  <div class="card">
+    <h2>Настройки стратегии скальпера</h2>
+    <div class="row" id="scPresets"></div>
+    <div class="row" id="scForm" style="margin-top:12px"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="scSaveSet">Сохранить настройки</button>
+      <span id="scSetMsg" class="mut"></span>
+    </div>
+    <p class="note">Стратегия: вход на откате к EMA по тренду 5m и VWAP, стоп за свинг, цель = риск × «Цель / риск». Пресет только заполняет поля, применяется кнопкой «Сохранить». После сохранения бот перезапускается за минуту; открытая позиция остаётся со стопом на бирже.</p>
+  </div>
+  <div class="card">
+    <h2>Счёт скальпера: бумага, демо или основной счёт Bybit</h2>
+    <p class="note" id="scModeState">—</p>
+    <div class="row">
+      <label>Счёт для ключей<select id="scNet"><option value="demo">Демо-счёт Bybit</option><option value="live">Основной счёт Bybit (реальные деньги)</option></select></label>
+      <label style="min-width:240px">API Key<input id="scKey" autocomplete="off" placeholder="вставь API Key"></label>
+      <label style="min-width:240px">Secret Key<input id="scSecret" type="password" autocomplete="new-password" placeholder="вставь Secret Key"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn sec" id="scCheck">Проверить ключи</button>
+      <button class="btn" id="scDemo">Торговать на демо-счёте</button>
+      <button class="btn red" id="scLive">Торговать на основном счёте</button>
+      <button class="btn sec" id="scPaper">Вернуть на бумагу</button>
+      <span id="scMsg" class="mut"></span>
+    </div>
+    <p class="note">Ключ создаётся на Bybit → API (для демо — внутри Demo Trading): права «Контракты — ордера и позиции», <b>без вывода</b>, с привязкой к IP 78.141.210.201. Для BTCUSDT поставь: маржа Cross, режим One-Way, плечо 1x или 2x. <b>Основной счёт</b> откроется после 20 сделок на демо с итогом в плюс; баланс на нём должен совпадать с «Депозитом бота» (лучше отдельный субсчёт). У каждого счёта своя история сделок.</p>
+  </div>
+  <div class="card"><h2>Последний отчёт</h2><div class="scroll"><pre id="scReport" style="font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;margin:0">—</pre></div></div>
+  <div class="card"><h2>Журнал (новые строки сверху)</h2><div class="scroll" style="max-height:520px"><pre id="scLog" style="font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;margin:0;color:#c8ccd4">—</pre></div></div>
+</section>
+
+<!-- ===== SETTINGS ===== -->
+<section id="set">
+  <div class="card">
+    <h2>Рынок и счёт</h2>
+    <div class="row">
+      <label style="flex:1;min-width:280px">Пары (через запятую)<input id="sPairs"></label>
+      <label>Таймфрейм<select id="sTf"><option>15m</option><option>1h</option><option>4h</option></select></label>
+      <label>Стартовый баланс, USDT<input id="sWallet" type="number" min="10"></label>
+      <label>Макс. позиций<input id="sMaxOpen" type="number" min="1" max="20"></label>
+      <label>Плечо<input id="sLev" type="number" min="1" max="10" step="1"></label>
+      <label>Комиссия, %<input id="sFee" type="number" step="0.01" min="0"></label>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Стратегия</h2>
+    <div class="row">
+      <label>Стратегия<select id="sStrat"><option value="ema">Пересечение EMA + RSI</option><option value="donch">Пробой канала (Дончиан)</option><option value="mr">Возврат к среднему (Боллинджер + RSI)</option></select></label>
+      <label><span><input id="sShort" type="checkbox"> Разрешить шорты</span></label>
+    </div>
+    <div class="row grp" data-s="ema" style="margin-top:12px">
+      <label>Быстрая EMA<input id="sFast" type="number"></label>
+      <label>Медленная EMA<input id="sSlow" type="number"></label>
+      <label>Трендовая EMA<input id="sTrend" type="number"></label>
+      <label>RSI для лонга &gt;<input id="sRsiL" type="number"></label>
+      <label>RSI для шорта &lt;<input id="sRsiS" type="number"></label>
+    </div>
+    <div class="row grp" data-s="donch" style="margin-top:12px">
+      <label>Канал входа, свечей<input id="sDN" type="number"></label>
+      <label>Канал выхода, свечей<input id="sDM" type="number"></label>
+      <label>Фильтр тренда EMA (0 = нет)<input id="sDTrend" type="number"></label>
+    </div>
+    <div class="row grp" data-s="mr" style="margin-top:12px">
+      <label>Боллинджер, свечей<input id="sBL" type="number"></label>
+      <label>Ширина, σ<input id="sBK" type="number" step="0.1"></label>
+      <label>RSI для лонга &lt; (шорт &gt; 100−X)<input id="sMR" type="number"></label>
+    </div>
+    <p class="note" id="sDesc"></p>
+  </div>
+  <div class="card">
+    <h2>Риск и выход</h2>
+    <div class="row">
+      <label>Стоп-лосс, % от ставки<input id="sSl" type="number" step="0.5"></label>
+      <label>Трейлинг: включить при, % (0 = выкл.)<input id="sTrOff" type="number" step="0.5"></label>
+      <label>Трейлинг: отступ, %<input id="sTrPos" type="number" step="0.5"></label>
+      <label style="min-width:260px">ROI: минуты:% через запятую (пусто = выкл.)<input id="sRoi"></label>
+    </div>
+    <p class="note">Проценты стопа, трейлинга и ROI считаются от вложенной суммы с учётом плеча. Например, стоп −4% при плече 2x срабатывает, когда цена прошла 2% против позиции.</p>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="sSave">Сохранить</button>
+      <button class="btn sec" id="sDefault">Вернуть по умолчанию</button>
+      <button class="btn sec" id="sCopy">Скопировать для сервера</button>
+      <span id="sMsg" class="mut"></span>
+    </div>
+  </div>
+  <div class="card" id="realCard" style="display:none">
+    <h2>Реальная торговля на Binance</h2>
+    <p class="note" id="realState">Загрузка…</p>
+    <div class="row">
+      <label>Счёт<select id="rNet"><option value="1">Демо-счёт Binance (тест, не реальные деньги)</option><option value="0">Основной счёт (реальные деньги)</option></select></label>
+      <label style="min-width:240px">API Key<input id="rKey" autocomplete="off" placeholder="вставь API Key"></label>
+      <label style="min-width:240px">Secret Key<input id="rSecret" type="password" autocomplete="new-password" placeholder="вставь Secret Key"></label>
+      <label>Макс. маржа на позицию, USDT<input id="rMax" type="number" min="1" step="1"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn sec" id="rSave">Сохранить</button>
+      <button class="btn sec" id="rCheck">Проверить ключи</button>
+      <button class="btn" id="rOn">Включить реальную торговлю</button>
+      <button class="btn sec" id="rOff">Выключить</button>
+      <button class="btn sec" id="rClear" style="display:none">Снять паузу</button>
+      <span id="rMsg" class="mut"></span>
+    </div>
+    <p class="note">Ключ создаётся на Binance → Управление API. Включи только «Фьючерсы» (торговля), <b>не включай вывод средств</b>, и ограничь ключ IP-адресом сервера 78.141.210.201. Сначала проверь всё на демо-счёте. Бот ставит стоп-лосс прямо на бирже сразу после входа; трейлинг и выход по сигналу отправляет сам. Если биржа вернула ошибку, новые входы встают на паузу, пока ты её не снимешь. Режим позиции на Binance должен быть односторонним (One-way).</p>
+  </div>
+</section>
+
+</main>
+<script>
+"use strict";
+/* ---------- storage (safe) ---------- */
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+const $ = id => document.getElementById(id);
+const SERVER = !!window.CB_SERVER; // true when this page is served by the bot server
+async function api(path, body){
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const t = await r.text(); let j; try { j = JSON.parse(t); } catch(e){ j = { error: t }; }
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+async function persistSettings(s){
+  if (SERVER){ const r = await api("/api/settings", s); S = Object.assign({}, S, r.settings); }
+  else { S = s; store.set("cb_settings_v2", S); }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- settings ---------- */
+const DEFAULTS = {
+  pairs: ["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","XRPUSDT"],
+  tf: "15m", wallet: 1000, maxOpen: 3, lev: 2, fee: 0.05, short: true,
+  strategy: "ema",
+  fast: 20, slow: 50, trend: 200, rsiL: 50, rsiS: 50,
+  dN: 40, dM: 20, dTrend: 200,
+  bbLen: 20, bbK: 2, mrRsi: 30,
+  sl: 4, trOff: 3, trPos: 1.5, roi: "0:8, 360:4, 1440:1.5"
+};
+const STRAT_NAMES = { ema: "Пересечение EMA", donch: "Пробой канала", mr: "Возврат к среднему" };
+const STRAT_DESC = {
+  ema: "Вход, когда быстрая EMA пересекает медленную по направлению тренда и RSI подтверждает. Выход при обратном пересечении или экстремальном RSI.",
+  donch: "Трендовая стратегия: лонг, когда цена закрывается выше максимума за N свечей, шорт — ниже минимума. Выход, когда цена пробивает короткий канал в обратную сторону. Торгует редко, держит долго.",
+  mr: "Контртрендовая: лонг, когда цена ниже нижней полосы Боллинджера и RSI перепродан, шорт — выше верхней при перекупленности. Выход при возврате к средней линии."
+};
+let S = Object.assign({}, DEFAULTS, store.get("cb_settings_v2", {}));
+const TF_MS = { "15m": 9e5, "1h": 36e5, "4h": 144e5 };
+const H = 36e5;
+
+function parseRoi(str){
+  return String(str || "").split(",").map(s => s.split(":").map(x => Number(x.trim())))
+    .filter(a => a.length === 2 && a.every(x => isFinite(x)) && String(str).trim() !== "")
+    .sort((a,b) => a[0]-b[0]);
+}
+function paramText(s){
+  if (s.strategy === "ema") return `EMA ${s.fast}/${s.slow}, тренд ${s.trend}, RSI ${s.rsiL}/${s.rsiS}`;
+  if (s.strategy === "donch") return `канал ${s.dN}, выход ${s.dM}${s.dTrend ? `, тренд EMA ${s.dTrend}` : ", без фильтра тренда"}`;
+  return `Боллинджер ${s.bbLen}/${s.bbK}σ, RSI ${s.mrRsi}/${100 - s.mrRsi}`;
+}
+function exitText(s){
+  const parts = [`стоп ${s.sl}%`];
+  if (s.trOff > 0) parts.push(`трейлинг ${s.trPos}% от ${s.trOff}%`);
+  if (parseRoi(s.roi).length) parts.push("ROI");
+  return parts.join(", ");
+}
+function updateHeader(){ $("hdrStrat").textContent = `${STRAT_NAMES[S.strategy]} · ${S.tf}`; }
+function showGroups(){
+  const st = $("sStrat").value;
+  document.querySelectorAll(".grp").forEach(g => g.style.display = g.dataset.s === st ? "flex" : "none");
+  $("sDesc").textContent = STRAT_DESC[st];
+}
+const FIELDS = { sTf:"tf", sWallet:"wallet", sMaxOpen:"maxOpen", sLev:"lev", sFee:"fee", sStrat:"strategy",
+  sFast:"fast", sSlow:"slow", sTrend:"trend", sRsiL:"rsiL", sRsiS:"rsiS", sDN:"dN", sDM:"dM", sDTrend:"dTrend",
+  sBL:"bbLen", sBK:"bbK", sMR:"mrRsi", sSl:"sl", sTrOff:"trOff", sTrPos:"trPos", sRoi:"roi" };
+function fillSettings(){
+  $("sPairs").value = S.pairs.join(", "); $("sShort").checked = S.short;
+  for (const [id, k] of Object.entries(FIELDS)) $(id).value = S[k];
+  showGroups(); updateHeader();
+}
+function readSettings(){
+  const s = { pairs: $("sPairs").value.split(",").map(x => x.trim().toUpperCase().replace(/[^A-Z0-9]/g,"")).filter(Boolean), short: $("sShort").checked };
+  for (const [id, k] of Object.entries(FIELDS)){
+    const v = $(id).value;
+    s[k] = (k === "tf" || k === "strategy" || k === "roi") ? v : Number(v);
+  }
+  s.maxOpen = Math.max(1, Math.round(s.maxOpen)); s.lev = Math.max(1, s.lev); s.sl = Math.abs(s.sl);
+  return s;
+}
+$("sStrat").onchange = showGroups;
+$("sSave").onclick = () => {
+  const s = readSettings();
+  const bad = !s.pairs.length || !s.wallet || !(s.sl > 0) ||
+    (s.strategy === "ema" && !(s.fast < s.slow)) || (s.strategy === "donch" && !(s.dM > 0 && s.dN > 0)) ||
+    (s.strategy === "mr" && !(s.bbLen > 1 && s.bbK > 0));
+  if (bad){ $("sMsg").textContent = "Проверь поля: нужна хотя бы одна пара, стоп больше нуля, быстрая EMA меньше медленной"; return; }
+  persistSettings(s).then(() => {
+    updateHeader(); fillSettings();
+    $("sMsg").textContent = SERVER ? "Сохранено на сервере, бот перешёл на эти настройки" : "Сохранено";
+    setTimeout(() => $("sMsg").textContent = "", 4000);
+  }).catch(e => $("sMsg").innerHTML = `<span class="dn">Не сохранено: ${esc(e.message)}</span>`);
+};
+$("sCopy").onclick = async () => {
+  const txt = JSON.stringify(S, null, 2);
+  try { await navigator.clipboard.writeText(txt); $("sMsg").textContent = "Скопировано. Вставь на странице сервера в «Настройки стратегии»"; }
+  catch(e){ prompt("Скопируй настройки:", txt); }
+};
+$("sDefault").onclick = () => { persistSettings(Object.assign({}, DEFAULTS)).then(fillSettings).catch(e => $("sMsg").textContent = "Не сохранено: " + e.message); };
+
+/* ---------- tabs ---------- */
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === b.dataset.tab));
+  if (b.dataset.tab === "bt" && lastBt) drawChart(lastBt.curve);
+  if (b.dataset.tab === "set") fillSettings();
+});
+
+/* ---------- Binance data ---------- */
+const API = "https://fapi.binance.com/fapi/v1/klines";
+async function fetchKlines(symbol, interval, startTime, limit){
+  let url = `${API}?symbol=${symbol}&interval=${interval}&limit=${limit || 1500}`;
+  if (startTime != null) url += `&startTime=${startTime}`;
+  let res;
+  try { res = await fetch(url); }
+  catch(e){ throw new Error("Нет связи с Binance. Проверь интернет или VPN."); }
+  if (!res.ok){
+    let msg = res.status;
+    try { const j = await res.json(); msg += " " + (j.msg || ""); } catch(e){}
+    if (res.status === 451 || res.status === 403) throw new Error("Binance не отдаёт данные из твоего региона (" + msg + ").");
+    throw new Error(`Ошибка Binance для ${symbol}: ${msg}`);
+  }
+  return (await res.json()).map(k => ({ t:k[0], o:+k[1], h:+k[2], l:+k[3], c:+k[4], v:+k[5], ct:k[6] }));
+}
+const histCache = {};
+async function fetchHistory(symbol, interval, days, onProgress){
+  const key = `${symbol}|${interval}|${days}`, c = histCache[key];
+  if (c && Date.now() - c.at < 10*60e3) return c.data;
+  const step = TF_MS[interval], now = Date.now();
+  let start = now - days*864e5, out = [];
+  while (start < now){
+    const batch = await fetchKlines(symbol, interval, start, 1500);
+    if (!batch.length) break;
+    out = out.concat(batch);
+    start = batch[batch.length-1].t + step;
+    onProgress && onProgress(out.length);
+    if (batch.length < 1500) break;
+  }
+  out = out.filter(k => k.ct < now); // only closed candles
+  histCache[key] = { at: Date.now(), data: out };
+  return out;
+}
+function aggregate(c1h, ms){
+  const per = ms / H, out = []; let cur = null;
+  for (const k of c1h){
+    const b = Math.floor(k.t / ms) * ms;
+    if (!cur || cur.t !== b){ if (cur) out.push(cur); cur = { t:b, o:k.o, h:k.h, l:k.l, c:k.c, v:k.v, ct:b+ms-1, n:1 }; }
+    else { cur.h = Math.max(cur.h, k.h); cur.l = Math.min(cur.l, k.l); cur.c = k.c; cur.v += k.v; cur.n++; }
+  }
+  if (cur) out.push(cur);
+  return out.filter(x => x.n === per);
+}
+
+/* ---------- indicators ---------- */
+function ema(src, n){
+  const out = new Array(src.length).fill(NaN), k = 2/(n+1);
+  if (!(n > 0) || src.length < n) return out;
+  let sum = 0; for (let i=0;i<n;i++) sum += src[i];
+  let prev = sum/n; out[n-1] = prev;
+  for (let i=n;i<src.length;i++){ prev = src[i]*k + prev*(1-k); out[i] = prev; }
+  return out;
+}
+function rsi(src, n=14){
+  const out = new Array(src.length).fill(NaN);
+  if (src.length <= n) return out;
+  let g=0, l=0;
+  for (let i=1;i<=n;i++){ const d = src[i]-src[i-1]; if (d>0) g+=d; else l-=d; }
+  g/=n; l/=n; out[n] = l===0 ? 100 : 100 - 100/(1+g/l);
+  for (let i=n+1;i<src.length;i++){
+    const d = src[i]-src[i-1];
+    g = (g*(n-1) + Math.max(d,0))/n; l = (l*(n-1) + Math.max(-d,0))/n;
+    out[i] = l===0 ? 100 : 100 - 100/(1+g/l);
+  }
+  return out;
+}
+function prevMax(src, n){ // max of the n values BEFORE i
+  const out = new Array(src.length).fill(NaN);
+  for (let i=n;i<src.length;i++){ let m = -Infinity; for (let j=i-n;j<i;j++) if (src[j] > m) m = src[j]; out[i] = m; }
+  return out;
+}
+function prevMin(src, n){
+  const out = new Array(src.length).fill(NaN);
+  for (let i=n;i<src.length;i++){ let m = Infinity; for (let j=i-n;j<i;j++) if (src[j] < m) m = src[j]; out[i] = m; }
+  return out;
+}
+function bollinger(src, n, k){
+  const mid = new Array(src.length).fill(NaN), up = mid.slice(), lo = mid.slice();
+  for (let i=n-1;i<src.length;i++){
+    let s=0; for (let j=i-n+1;j<=i;j++) s += src[j];
+    const m = s/n; let v=0; for (let j=i-n+1;j<=i;j++) v += (src[j]-m)**2;
+    const sd = Math.sqrt(v/n); mid[i] = m; up[i] = m + k*sd; lo[i] = m - k*sd;
+  }
+  return { mid, up, lo };
+}
+function indicators(candles, s){
+  const c = candles.map(k => k.c);
+  if (s.strategy === "donch"){
+    const h = candles.map(k => k.h), l = candles.map(k => k.l);
+    return { c, hh: prevMax(h, s.dN), ll: prevMin(l, s.dN), xh: prevMax(h, s.dM), xl: prevMin(l, s.dM), tr: s.dTrend > 0 ? ema(c, s.dTrend) : null };
+  }
+  if (s.strategy === "mr"){
+    const b = bollinger(c, s.bbLen, s.bbK);
+    return { c, mid: b.mid, up: b.up, lo: b.lo, r: rsi(c, 14) };
+  }
+  return { c, f: ema(c, s.fast), s: ema(c, s.slow), tr: ema(c, s.trend), r: rsi(c, 14) };
+}
+const ok = a => a.every(x => isFinite(x));
+function signalAt(ind, i, s){
+  const z = { enterLong:false, enterShort:false, exitLong:false, exitShort:false };
+  if (i < 1) return z;
+  const c = ind.c[i];
+  if (s.strategy === "donch"){
+    const hh = ind.hh[i], ll = ind.ll[i], xh = ind.xh[i], xl = ind.xl[i], tr = ind.tr ? ind.tr[i] : null;
+    if (!ok([hh, ll, xh, xl]) || (ind.tr && !isFinite(tr))) return z;
+    z.enterLong  = c > hh && (!ind.tr || c > tr);
+    z.enterShort = s.short && c < ll && (!ind.tr || c < tr);
+    z.exitLong   = c < xl;
+    z.exitShort  = c > xh;
+    return z;
+  }
+  if (s.strategy === "mr"){
+    const mid = ind.mid[i], up = ind.up[i], lo = ind.lo[i], r = ind.r[i];
+    if (!ok([mid, up, lo, r])) return z;
+    z.enterLong  = c < lo && r < s.mrRsi;
+    z.enterShort = s.short && c > up && r > 100 - s.mrRsi;
+    z.exitLong   = c >= mid;
+    z.exitShort  = c <= mid;
+    return z;
+  }
+  const f=ind.f[i], sl=ind.s[i], f0=ind.f[i-1], s0=ind.s[i-1], tr=ind.tr[i], r=ind.r[i];
+  if (!ok([f,sl,f0,s0,tr,r])) return z;
+  const up = f > sl && f0 <= s0, dn = f < sl && f0 >= s0;
+  z.enterLong  = up && c > tr && r > s.rsiL && r < 70;
+  z.enterShort = s.short && dn && c < tr && r < s.rsiS && r > 30;
+  z.exitLong   = dn || r > 78;
+  z.exitShort  = up || r < 22;
+  return z;
+}
+function lookback(s){
+  if (s.strategy === "donch") return Math.max(s.dN, s.dM, s.dTrend || 0);
+  if (s.strategy === "mr") return Math.max(s.bbLen, 15);
+  return Math.max(s.trend, s.slow);
+}
+
+/* ---------- trade math (shared by backtest and live) ---------- */
+function profitRatio(pos, price, s){
+  const move = pos.side === "L" ? price/pos.entry - 1 : 1 - price/pos.entry;
+  return move*s.lev - 2*(s.fee/100)*s.lev;
+}
+function roiTarget(mins, roi){ let t = null; for (const [m,p] of roi) if (mins >= m) t = p; return t; }
+function priceForRatio(pos, ratio, s){
+  const move = ratio / s.lev;
+  return pos.side === "L" ? pos.entry*(1+move) : pos.entry*(1-move);
+}
+function stopPrice(pos, s){
+  let sp = priceForRatio(pos, -s.sl/100, s);
+  if (pos.trailOn){
+    const tp = pos.side === "L" ? pos.peak*(1 - s.trPos/100/s.lev) : pos.peak*(1 + s.trPos/100/s.lev);
+    sp = pos.side === "L" ? Math.max(sp, tp) : Math.min(sp, tp);
+  }
+  return sp;
+}
+function updatePeak(pos, hi, lo, s){
+  pos.peak = pos.side === "L" ? Math.max(pos.peak, hi) : Math.min(pos.peak, lo);
+  if (!(s.trOff > 0)) return;
+  const peakRatio = pos.side === "L" ? (pos.peak/pos.entry-1)*s.lev : (1-pos.peak/pos.entry)*s.lev;
+  if (peakRatio >= s.trOff/100) pos.trailOn = true;
+}
+function checkCandle(pos, k, t, s, roi){
+  const base = priceForRatio(pos, -s.sl/100, s), sp = stopPrice(pos, s);
+  if (pos.side === "L" ? k.l <= sp : k.h >= sp){
+    const px = pos.side === "L" ? Math.min(k.o, sp) : Math.max(k.o, sp);
+    return { price: px, reason: sp !== base ? "трейлинг-стоп" : "стоп-лосс" };
+  }
+  updatePeak(pos, k.h, k.l, s);
+  const target = roiTarget((t - pos.openT)/6e4, roi);
+  if (target != null){
+    const rp = priceForRatio(pos, target/100 + 2*(s.fee/100)*s.lev, s);
+    if (pos.side === "L" ? k.h >= rp : k.l <= rp){
+      const px = pos.side === "L" ? Math.max(k.o, rp) : Math.min(k.o, rp);
+      return { price: px, reason: "ROI" };
+    }
+  }
+  return null;
+}
+
+/* ---------- backtest engine ---------- */
+function prepare(data){
+  const pairs = Object.keys(data), set = new Set();
+  pairs.forEach(p => data[p].forEach(k => set.add(k.t)));
+  const T = [...set].sort((a,b) => a-b), tIndex = new Map(T.map((t,i) => [t,i])), at = {};
+  for (const p of pairs){ const a = new Int32Array(T.length).fill(-1); data[p].forEach((k,i) => a[tIndex.get(k.t)] = i); at[p] = a; }
+  return { pairs, data, T, at };
+}
+function simulate(prep, inds, s, roi, fromT = -Infinity, toT = Infinity){
+  const { pairs, data, T, at } = prep, tfms = TF_MS[s.tf];
+  let balance = s.wallet, peakBal = balance, maxDD = 0, nOpen = 0, locked = 0, first = null, lastT = null;
+  const open = {}, pending = {}, lastK = {}, trades = [], curve = [];
+  const closeTrade = (p, price, t, reason) => {
+    const pos = open[p], r = profitRatio(pos, price, s), pnl = pos.stake*r;
+    balance += pnl; delete open[p]; nOpen--; locked -= pos.stake;
+    trades.push({ pair:p, side:pos.side, openT:pos.openT, closeT:t, entry:pos.entry, exit:price, ratio:r, pnl, reason });
+    peakBal = Math.max(peakBal, balance); maxDD = Math.max(maxDD, (peakBal-balance)/peakBal);
+    curve.push({ t, v: balance });
+  };
+  for (let ti = 0; ti < T.length; ti++){
+    const t = T[ti];
+    if (t < fromT) continue;
+    if (t >= toT) break;
+    if (first == null){ first = t; curve.push({ t, v: balance }); }
+    lastT = t;
+    for (const p of pairs){
+      if (!pending[p]) continue;
+      const i = at[p][ti]; if (i < 0) continue;
+      if (!open[p] && nOpen < s.maxOpen){
+        const stake = (balance - locked) / (s.maxOpen - nOpen) * 0.99;
+        if (stake > 1){
+          const o = data[p][i].o;
+          open[p] = { side: pending[p], entry:o, openT:t, stake, peak:o, trailOn:false };
+          nOpen++; locked += stake;
+        }
+      }
+      delete pending[p];
+    }
+    for (const p of pairs){
+      const i = at[p][ti]; if (i < 0) continue;
+      const k = data[p][i]; lastK[p] = k;
+      if (open[p]){
+        const hit = checkCandle(open[p], k, t, s, roi);
+        if (hit){ closeTrade(p, hit.price, t, hit.reason); continue; }
+      }
+      const sig = signalAt(inds[p], i, s);
+      if (open[p]){
+        const pos = open[p];
+        if ((pos.side === "L" && sig.exitLong) || (pos.side === "S" && sig.exitShort)) closeTrade(p, k.c, t + tfms, "сигнал выхода");
+      } else if (sig.enterLong) pending[p] = "L";
+      else if (sig.enterShort) pending[p] = "S";
+    }
+  }
+  for (const p of Object.keys(open)) closeTrade(p, lastK[p].c, lastK[p].ct, "конец периода");
+  return { trades, curve, balance, start: s.wallet, maxDD, from: first, to: lastT };
+}
+function stats(r){
+  const tr = r.trades, n = tr.length, wins = tr.filter(x => x.pnl > 0);
+  const gw = wins.reduce((a,x) => a+x.pnl, 0), gl = -tr.filter(x => x.pnl <= 0).reduce((a,x) => a+x.pnl, 0);
+  return { ret: (r.balance - r.start)/r.start*100, n, win: n ? wins.length/n*100 : 0,
+    pf: gl > 0 ? gw/gl : (gw > 0 ? 99 : 0), dd: r.maxDD*100 };
+}
+function indsFor(prep, s){ const o = {}; for (const p of prep.pairs) o[p] = indicators(prep.data[p], s); return o; }
+
+/* ---------- backtest tab ---------- */
+let lastBt = null;
+$("btRun").onclick = async () => {
+  const btn = $("btRun"), st = $("btStatus");
+  btn.disabled = true; $("btOut").style.display = "none";
+  const s = Object.assign({}, S), roi = parseRoi(s.roi), days = Number($("btDays").value);
+  const warm = Math.ceil(lookback(s) * TF_MS[s.tf] / 864e5) + 3;
+  try {
+    const data = {};
+    for (const p of s.pairs){
+      st.textContent = `Скачиваю ${p}…`;
+      data[p] = await fetchHistory(p, s.tf, days + warm, n => st.textContent = `Скачиваю ${p}: ${n} свечей`);
+      if (data[p].length < lookback(s) + 10) throw new Error(`Мало данных по ${p}`);
+    }
+    st.textContent = "Считаю…"; await sleep(20);
+    const prep = prepare(data);
+    lastBt = simulate(prep, indsFor(prep, s), s, roi, Date.now() - days*864e5);
+    renderBacktest(lastBt);
+    st.textContent = `Готово: ${STRAT_NAMES[s.strategy]} (${paramText(s)}), ${s.pairs.length} пар, ${days} дней, ${s.tf}`;
+  } catch(e){ st.innerHTML = `<span class="dn">${esc(e.message)}</span>`; }
+  btn.disabled = false;
+};
+function renderBacktest(r){
+  $("btOut").style.display = "block";
+  const tr = r.trades, x = stats(r), total = r.balance - r.start;
+  const days = (r.to - r.from) / 864e5;
+  const hold = tr.length ? tr.reduce((a,q) => a + (q.closeT - q.openT), 0) / tr.length / H : 0;
+  $("btStats").innerHTML = [
+    ["Итоговый баланс", fmt(r.balance) + " USDT"],
+    ["Прибыль", `<span class="${cls(total)}">${sign(total)}${fmt(total)} (${sign(total)}${x.ret.toFixed(1)}%)</span>`],
+    ["Сделок", `${tr.length} <span class="mut" style="font-size:12px">(${(tr.length/Math.max(days,1)*7).toFixed(1)} в неделю)</span>`],
+    ["Прибыльных", tr.length ? x.win.toFixed(1) + "%" : "—"],
+    ["Profit factor", tr.length ? x.pf.toFixed(2) : "—"],
+    ["Макс. просадка", `<span class="dn">${x.dd.toFixed(1)}%</span>`],
+    ["Среднее время в сделке", hold.toFixed(1) + " ч"],
+    ["Лонг / шорт", `${tr.filter(q=>q.side==="L").length} / ${tr.filter(q=>q.side==="S").length}`]
+  ].map(([a,b]) => `<div class="stat"><span>${a}</span><b>${b}</b></div>`).join("");
+  const byPair = {};
+  tr.forEach(q => { const o = byPair[q.pair] ||= { n:0, w:0, pnl:0 }; o.n++; if (q.pnl>0) o.w++; o.pnl += q.pnl; });
+  $("btPairs").innerHTML = `<tr><th>Пара</th><th>Сделок</th><th>Прибыльных</th><th>Прибыль, USDT</th></tr>` +
+    Object.entries(byPair).sort((a,b) => b[1].pnl - a[1].pnl).map(([p,o]) =>
+      `<tr><td>${p}</td><td>${o.n}</td><td>${(o.w/o.n*100).toFixed(0)}%</td><td class="${cls(o.pnl)}">${sign(o.pnl)}${fmt(o.pnl)}</td></tr>`).join("");
+  $("btTrades").innerHTML = tradeHeader() + tr.slice().reverse().map(tradeRow).join("");
+  drawChart(r.curve);
+}
+
+/* ---------- optimizer ---------- */
+const EXITS = [
+  { name: "трейлинг + ROI", trOff: 3, trPos: 1.5, roi: "0:8, 360:4, 1440:1.5" },
+  { name: "только трейлинг", trOff: 6, trPos: 3, roi: "" },
+  { name: "сигнал + стоп", trOff: 0, trPos: 0, roi: "" }
+];
+function grid(){
+  const strats = [];
+  for (const f of [10,20,30]) for (const sl of [50,100]) for (const tr of [100,200]) for (const [rl,rs] of [[50,50],[55,45]])
+    strats.push({ strategy:"ema", p:{ fast:f, slow:sl, trend:tr, rsiL:rl, rsiS:rs } });
+  for (const n of [20,40,55]) for (const m of [10,20]) if (m < n) for (const tr of [0,200])
+    strats.push({ strategy:"donch", p:{ dN:n, dM:m, dTrend:tr } });
+  for (const k of [2,2.5]) for (const r of [25,30,35])
+    strats.push({ strategy:"mr", p:{ bbLen:20, bbK:k, mrRsi:r } });
+  const out = [];
+  for (const tf of ["1h","4h"]) for (const st of strats) for (const sl of [3,6,10]) for (const ex of EXITS)
+    out.push({ tf, st, sl, ex, key: tf + JSON.stringify(st.p) + st.strategy });
+  return out;
+}
+let opResults = [];
+$("opRun").onclick = async () => {
+  const btn = $("opRun"), st = $("opStatus");
+  btn.disabled = true; $("opOut").style.display = "none";
+  const days = Number($("opDays").value), base = Object.assign({}, S);
+  try {
+    const d1 = {}, d4 = {};
+    for (const p of base.pairs){
+      st.textContent = `Скачиваю ${p}…`;
+      d1[p] = await fetchHistory(p, "1h", days + 45, n => st.textContent = `Скачиваю ${p}: ${n} свечей`);
+      if (d1[p].length < 1000) throw new Error(`Мало данных по ${p}`);
+      d4[p] = aggregate(d1[p], TF_MS["4h"]);
+    }
+    const preps = { "1h": prepare(d1), "4h": prepare(d4) };
+    const now = Date.now(), start = now - days*864e5, split = start + (now - start)*2/3;
+    const combos = grid(), indCache = {}, res = [];
+    for (let j = 0; j < combos.length; j++){
+      const c = combos[j];
+      const s = Object.assign({}, base, c.st.p, { strategy: c.st.strategy, tf: c.tf, sl: c.sl, trOff: c.ex.trOff, trPos: c.ex.trPos, roi: c.ex.roi, short: true });
+      const prep = preps[c.tf], inds = indCache[c.key] ||= indsFor(prep, s);
+      res.push({ s, key: c.key, ex: c.ex.name, train: stats(simulate(prep, inds, s, parseRoi(s.roi), start, split)) });
+      if (j % 15 === 0){ st.textContent = `Перебираю варианты: ${j+1} из ${combos.length}`; await sleep(0); }
+    }
+    const top = res.filter(x => x.train.n >= 15).sort((a,b) => b.train.ret - a.train.ret).slice(0, 20);
+    for (const x of top) x.test = stats(simulate(preps[x.s.tf], indCache[x.key], x.s, parseRoi(x.s.roi), split, Infinity));
+    opResults = top;
+    renderOptimizer(top, res, start, split, now);
+    st.textContent = `Готово: проверено ${combos.length} вариантов`;
+  } catch(e){ st.innerHTML = `<span class="dn">${esc(e.message)}</span>`; }
+  btn.disabled = false;
+};
+const passes = x => x.test && x.test.ret > 0 && x.test.pf >= 1.1 && x.test.n >= 5;
+function renderOptimizer(top, all, start, split, now){
+  $("opOut").style.display = "block";
+  const d = t => new Date(t).toLocaleDateString("ru-RU");
+  const good = top.filter(passes), posTrain = all.filter(x => x.train.ret > 0).length;
+  let verdict;
+  if (good.length){
+    const b = good[0];
+    verdict = `<p><b class="up">Прошли проверку: ${good.length} из 20.</b> Лучший из них по обучению: <b>${STRAT_NAMES[b.s.strategy]}</b>, ${b.s.tf}, ${paramText(b.s)}, ${b.ex}, стоп ${b.s.sl}% — на проверке ${sign(b.test.ret)}${b.test.ret.toFixed(1)}%, Profit factor ${b.test.pf.toFixed(2)}.</p>`;
+  } else {
+    verdict = `<p><b class="dn">Ни один из 20 лучших вариантов не прошёл проверку.</b> Значит, на этих парах и этом периоде у этих стратегий нет устойчивого преимущества. Торговать ими на реальные деньги не стоит.</p>`;
+  }
+  $("opSummary").innerHTML = verdict +
+    `<p class="note">Обучение: ${d(start)} – ${d(split)}. Проверка: ${d(split)} – ${d(now)}. Прибыльных на обучении: ${posTrain} из ${all.length} вариантов. Комиссия ${S.fee}%, плечо ${S.lev}x, до ${S.maxOpen} позиций.</p>`;
+  const cell = (v, suf, cond) => `<td class="${cond}">${v}${suf}</td>`;
+  $("opTable").innerHTML =
+    `<tr><th>#</th><th>Стратегия</th><th>ТФ</th><th style="text-align:left">Параметры</th><th style="text-align:left">Выход</th>` +
+    `<th>Обуч.: прибыль</th><th>PF</th><th>сделок</th><th>просадка</th><th>Проверка: прибыль</th><th>PF</th><th>сделок</th><th></th><th></th></tr>` +
+    top.map((x, i) => `<tr>
+      <td>${i+1}</td><td style="text-align:left">${STRAT_NAMES[x.s.strategy]}</td><td>${x.s.tf}</td>
+      <td style="text-align:left">${paramText(x.s)}</td><td style="text-align:left" class="mut">${x.ex}, стоп ${x.s.sl}%</td>
+      ${cell(sign(x.train.ret) + x.train.ret.toFixed(1), "%", cls(x.train.ret))}${cell(x.train.pf.toFixed(2), "", "")}${cell(x.train.n, "", "")}${cell(x.train.dd.toFixed(1), "%", "dn")}
+      ${cell(sign(x.test.ret) + x.test.ret.toFixed(1), "%", cls(x.test.ret))}${cell(x.test.pf.toFixed(2), "", "")}${cell(x.test.n, "", "")}
+      <td>${passes(x) ? '<b class="up">✓</b>' : ""}</td>
+      <td><button class="btn sec" style="padding:5px 10px" data-apply="${i}">Применить</button></td></tr>`).join("");
+  document.querySelectorAll("[data-apply]").forEach(b => b.onclick = () => applyResult(opResults[+b.dataset.apply], b));
+}
+function applyResult(x, btn){
+  const keep = { pairs: S.pairs, wallet: S.wallet, maxOpen: S.maxOpen, lev: S.lev, fee: S.fee };
+  const next = Object.assign({}, S, x.s, keep);
+  if (SERVER){
+    btn.textContent = "Отправляю…";
+    persistSettings(next).then(() => { fillSettings(); btn.textContent = "На сервере ✓"; refreshServer(); })
+      .catch(e => { btn.textContent = "Ошибка"; alert("Не удалось применить: " + e.message); });
+    return;
+  }
+  S = next; store.set("cb_settings_v2", S); fillSettings();
+  btn.textContent = "Применено ✓";
+  log(`Применена стратегия: ${STRAT_NAMES[S.strategy]}, ${S.tf}, ${paramText(S)}, ${exitText(S)}`);
+  if (timer) log("Бот уже работает: новая стратегия действует со следующей проверки. Открытые позиции закроются по новым правилам.");
+}
+
+/* ---------- live paper trading ---------- */
+const LKEY = "cb_live";
+let L = store.get(LKEY, null);
+function freshLive(){ return { balance: S.wallet, start: S.wallet, open: {}, closed: [], last: {}, log: [], started: Date.now() }; }
+if (!L) L = freshLive();
+let timer = null, busy = false, wakeLock = null;
+const saveLive = () => store.set(LKEY, L);
+function log(msg){
+  const line = `${new Date().toLocaleString("ru-RU")}  ${msg}`;
+  L.log.unshift(line); L.log = L.log.slice(0, 2000); saveLive();
+  $("log").textContent = L.log.join("\n");
+}
+async function keepAwake(){
+  try {
+    if ("wakeLock" in navigator){ wakeLock = await navigator.wakeLock.request("screen"); $("lvWake").textContent = ""; }
+    else $("lvWake").textContent = "Браузер не умеет запрещать сон. Отключи сон в настройках питания, пока бот работает.";
+  } catch(e){ $("lvWake").textContent = "Не удалось запретить сон экрана. Отключи сон в настройках питания, пока бот работает."; }
+}
+document.addEventListener("visibilitychange", () => { if (timer && document.visibilityState === "visible") keepAwake(); });
+
+function describe(p, ind, i, s, sig, pos, price){
+  const head = `${p} ${s.tf} | цена ${num(price)}`, c = ind.c[i];
+  let info, wait;
+  if (s.strategy === "donch"){
+    if (!ok([ind.hh[i], ind.ll[i]])) return `${head} | мало данных для индикаторов`;
+    const tr = ind.tr ? ind.tr[i] : null;
+    info = `канал ${s.dN}: ${num(ind.ll[i])} – ${num(ind.hh[i])}` + (tr ? ` | ${c > tr ? "тренд ВВЕРХ" : "тренд ВНИЗ"}` : "");
+    const toUp = (ind.hh[i]/c - 1)*100, toDn = (1 - ind.ll[i]/c)*100;
+    wait = `цена внутри канала, до пробоя вверх ${toUp.toFixed(2)}%, вниз ${toDn.toFixed(2)}%`;
+    if (tr && c > tr) wait = `до пробоя вверх ${toUp.toFixed(2)}% (шорт запрещён фильтром тренда)`;
+    if (tr && c < tr) wait = s.short ? `до пробоя вниз ${toDn.toFixed(2)}% (лонг запрещён фильтром тренда)` : "тренд вниз, шорты выключены";
+  } else if (s.strategy === "mr"){
+    if (!ok([ind.mid[i], ind.r[i]])) return `${head} | мало данных для индикаторов`;
+    const r = ind.r[i];
+    info = `Боллинджер: ${num(ind.lo[i])} | ${num(ind.mid[i])} | ${num(ind.up[i])} | RSI ${r.toFixed(1)}`;
+    wait = `ждём цену ниже ${num(ind.lo[i])} при RSI < ${s.mrRsi}` + (s.short ? ` или выше ${num(ind.up[i])} при RSI > ${100 - s.mrRsi}` : "");
+  } else {
+    const f = ind.f[i], sl = ind.s[i], tr = ind.tr[i], r = ind.r[i];
+    if (!ok([f, sl, tr, r])) return `${head} | мало данных для индикаторов`;
+    info = `${c > tr ? "тренд ВВЕРХ" : "тренд ВНИЗ"} | EMA${s.fast} ${f > sl ? "выше" : "ниже"} EMA${s.slow} на ${Math.abs((f-sl)/sl*100).toFixed(2)}% | RSI ${r.toFixed(1)}`;
+    wait = c > tr
+      ? (f > sl ? "ждём новое пересечение EMA вверх" : `ждём пересечение EMA вверх (RSI нужен ${s.rsiL}–70)`)
+      : (!s.short ? "шорты выключены" : f < sl ? "ждём новое пересечение EMA вниз" : `ждём пересечение EMA вниз (RSI нужен 30–${s.rsiS})`);
+  }
+  let verdict;
+  if (pos){
+    const pr = profitRatio(pos, price, s);
+    verdict = `в позиции ${pos.side === "L" ? "ЛОНГ" : "ШОРТ"} ${sign(pr)}${(pr*100).toFixed(2)}%` +
+      (((pos.side === "L" && sig.exitLong) || (pos.side === "S" && sig.exitShort)) ? " → СИГНАЛ ВЫХОДА" : ", держу");
+  } else if (sig.enterLong) verdict = "→ СИГНАЛ ЛОНГ";
+  else if (sig.enterShort) verdict = "→ СИГНАЛ ШОРТ";
+  else verdict = `сигнала нет: ${wait}`;
+  return `${head} | ${info} | ${verdict}`;
+}
+
+async function tick(){
+  if (busy) return; busy = true;
+  const s = Object.assign({}, S), roi = parseRoi(s.roi);
+  try {
+    for (const p of s.pairs){
+      const kl = await fetchKlines(p, s.tf, null, Math.min(1500, lookback(s) + 80));
+      const now = Date.now();
+      const forming = kl[kl.length-1], closed = kl.filter(k => k.ct < now);
+      const price = forming.c, t = now;
+      lastPrices[p] = price;
+      const pos = L.open[p];
+      if (pos){
+        const hit = checkCandle(pos, { o:price, h:price, l:price, c:price }, t, s, roi);
+        if (hit){ liveClose(p, hit.price, hit.reason, s); continue; }
+      }
+      const lastClosed = closed[closed.length-1];
+      const lk = `${s.tf}|${s.strategy}`;
+      if (!lastClosed || (L.last[p] === lastClosed.t && L.lastKey === lk)) continue;
+      L.last[p] = lastClosed.t;
+      const ind = indicators(closed, s), sig = signalAt(ind, closed.length-1, s);
+      log(describe(p, ind, closed.length-1, s, sig, L.open[p], price));
+      if (L.open[p]){
+        const ps = L.open[p];
+        if ((ps.side === "L" && sig.exitLong) || (ps.side === "S" && sig.exitShort)) liveClose(p, price, "сигнал выхода", s);
+      } else if (sig.enterLong || sig.enterShort){
+        const n = Object.keys(L.open).length;
+        if (n >= s.maxOpen){ log(`${p}: сигнал ${sig.enterLong ? "лонг" : "шорт"} пропущен, все ${s.maxOpen} слота заняты`); continue; }
+        const locked = Object.values(L.open).reduce((a,x) => a + x.stake, 0);
+        const stake = (L.balance - locked) / (s.maxOpen - n) * 0.99;
+        if (stake <= 1){ log(`${p}: недостаточно свободного баланса`); continue; }
+        const side = sig.enterLong ? "L" : "S";
+        L.open[p] = { side, entry: price, openT: t, stake, peak: price, trailOn: false };
+        log(`ОТКРЫТ ${side === "L" ? "ЛОНГ" : "ШОРТ"} ${p} по ${num(price)}  ставка ${fmt(stake)} USDT, плечо ${s.lev}x`);
+      }
+      saveLive();
+    }
+    L.lastKey = `${s.tf}|${s.strategy}`; saveLive();
+    $("lvState").textContent = "Работает · проверка " + new Date().toLocaleTimeString("ru-RU");
+  } catch(e){ log("Ошибка: " + e.message); $("lvState").textContent = "Работает · ошибка связи, повторю через минуту"; }
+  busy = false; renderLive();
+}
+function liveClose(p, price, reason, s){
+  const pos = L.open[p], r = profitRatio(pos, price, s), pnl = pos.stake*r;
+  L.balance += pnl; delete L.open[p];
+  L.closed.unshift({ pair:p, side:pos.side, openT:pos.openT, closeT:Date.now(), entry:pos.entry, exit:price, ratio:r, pnl, reason });
+  log(`ЗАКРЫТ ${pos.side === "L" ? "лонг" : "шорт"} ${p} по ${num(price)} (${reason})  ${sign(pnl)}${fmt(pnl)} USDT (${sign(r)}${(r*100).toFixed(2)}%)`);
+  saveLive();
+}
+let lastPrices = {};
+function renderLive(){
+  const openArr = Object.entries(L.open);
+  let unreal = 0;
+  const rows = openArr.map(([p,pos]) => {
+    const px = lastPrices[p], r = px ? profitRatio(pos, px, S) : null, pnl = r != null ? pos.stake*r : null;
+    if (pnl != null) unreal += pnl;
+    return `<tr><td>${p}</td><td><span class="pill ${pos.side}">${pos.side === "L" ? "ЛОНГ" : "ШОРТ"}</span></td><td>${dt(pos.openT)}</td><td>${num(pos.entry)}</td><td>${px ? num(px) : "—"}</td><td>${fmt(pos.stake)}</td><td>${num(stopPrice(pos, S))}</td><td class="${cls(pnl||0)}">${pnl != null ? sign(pnl)+fmt(pnl)+` (${sign(r)}${(r*100).toFixed(2)}%)` : "—"}</td></tr>`;
+  });
+  $("lvOpen").innerHTML = `<tr><th>Пара</th><th>Сторона</th><th>Открыта</th><th>Вход</th><th>Сейчас</th><th>Ставка</th><th>Стоп</th><th>Прибыль</th></tr>` +
+    (rows.join("") || `<tr><td colspan="8" class="mut">Нет открытых позиций</td></tr>`);
+  $("lvClosed").innerHTML = tradeHeader() + (L.closed.map(tradeRow).join("") || `<tr><td colspan="8" class="mut">Сделок пока нет</td></tr>`);
+  const real = L.balance - L.start, wins = L.closed.filter(x => x.pnl > 0).length;
+  $("lvStats").innerHTML = [
+    ["Баланс", fmt(L.balance) + " USDT"],
+    ["Закрытая прибыль", `<span class="${cls(real)}">${sign(real)}${fmt(real)} (${sign(real)}${(real/L.start*100).toFixed(2)}%)</span>`],
+    ["Плавающая прибыль", `<span class="${cls(unreal)}">${sign(unreal)}${fmt(unreal)}</span>`],
+    ["Открыто позиций", `${openArr.length} из ${S.maxOpen}`],
+    ["Закрыто сделок", L.closed.length],
+    ["Прибыльных", L.closed.length ? (wins/L.closed.length*100).toFixed(0) + "%" : "—"],
+    ["Стратегия", `<span style="font-size:14px">${STRAT_NAMES[S.strategy]} · ${S.tf}</span>`],
+    ["Счёт открыт", dt(L.started)]
+  ].map(([a,b]) => `<div class="stat"><span>${a}</span><b>${b}</b></div>`).join("");
+  $("log").textContent = L.log.join("\n");
+}
+function setRunning(on){
+  $("lvDot").classList.toggle("on", on); $("lvStart").disabled = on; $("lvStop").disabled = !on;
+  if (!on) $("lvState").textContent = "Остановлен";
+  store.set("cb_running", on);
+}
+$("lvStart").onclick = async () => {
+  if (timer) return;
+  setRunning(true);
+  log(`Бот запущен: ${STRAT_NAMES[S.strategy]} (${paramText(S)}), ${S.tf}, ${exitText(S)}, пары ${S.pairs.join(", ")}, плечо ${S.lev}x`);
+  keepAwake();
+  L.lastKey = null; // force a fresh report right away
+  await tick();
+  timer = setInterval(tick, 60000);
+};
+$("lvStop").onclick = () => {
+  clearInterval(timer); timer = null; setRunning(false); log("Бот остановлен");
+  if (wakeLock) { wakeLock.release().catch(()=>{}); wakeLock = null; }
+};
+$("lvReset").onclick = () => {
+  if (timer) $("lvStop").onclick();
+  L = freshLive(); saveLive(); lastPrices = {}; renderLive(); log(`Новый счёт: ${fmt(S.wallet)} USDT`);
+};
+
+/* ---------- chart ---------- */
+function drawChart(curve){
+  const cv = $("btChart"), dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight; if (!w) return;
+  cv.width = w*dpr; cv.height = h*dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0,0,w,h);
+  if (curve.length < 2) return;
+  curve = curve.slice().sort((a,b) => a.t - b.t);
+  const vs = curve.map(p => p.v), mn = Math.min(...vs), mx = Math.max(...vs), pad = (mx-mn)*0.08 || 1;
+  const lo = mn - pad, hi = mx + pad, t0 = curve[0].t, t1 = curve[curve.length-1].t || t0+1;
+  const X = t => 50 + (t - t0)/(t1 - t0 || 1)*(w - 60), Y = v => 10 + (hi - v)/(hi - lo)*(h - 34);
+  g.font = "11px sans-serif"; g.fillStyle = "#8b93a1"; g.strokeStyle = "#262a33"; g.lineWidth = 1;
+  for (let i=0;i<=4;i++){ const v = lo + (hi-lo)*i/4, y = Y(v); g.beginPath(); g.moveTo(50,y); g.lineTo(w-10,y); g.stroke(); g.fillText(Math.round(v), 4, y+4); }
+  [t0, (t0+t1)/2, t1].forEach(t => { const s = new Date(t).toLocaleDateString("ru-RU"); g.fillText(s, Math.min(Math.max(X(t)-28, 50), w-70), h-6); });
+  const startY = Y(curve[0].v); g.setLineDash([4,4]); g.beginPath(); g.moveTo(50,startY); g.lineTo(w-10,startY); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = curve[curve.length-1].v >= curve[0].v ? "#22c55e" : "#ef4444"; g.lineWidth = 2; g.beginPath();
+  curve.forEach((p,i) => { const x = X(p.t), y = Y(p.v); i ? g.lineTo(x,y) : g.moveTo(x,y); }); g.stroke();
+}
+window.addEventListener("resize", () => lastBt && drawChart(lastBt.curve));
+
+/* ---------- helpers ---------- */
+function tradeHeader(){ return `<tr><th>Пара</th><th>Сторона</th><th>Открыта</th><th>Закрыта</th><th>Вход</th><th>Выход</th><th>Причина</th><th>Прибыль</th></tr>`; }
+function tradeRow(x){ return `<tr><td>${x.pair}</td><td><span class="pill ${x.side}">${x.side === "L" ? "ЛОНГ" : "ШОРТ"}</span></td><td>${dt(x.openT)}</td><td>${dt(x.closeT)}</td><td>${num(x.entry)}</td><td>${num(x.exit)}</td><td class="mut">${x.reason}</td><td class="${cls(x.pnl)}">${sign(x.pnl)}${fmt(x.pnl)} (${sign(x.ratio)}${(x.ratio*100).toFixed(2)}%)</td></tr>`; }
+function fmt(v){ return Math.abs(v) >= 1000 ? v.toLocaleString("ru-RU", { maximumFractionDigits: 0 }) : v.toFixed(2); }
+function num(v){ return v >= 100 ? v.toFixed(2) : v >= 1 ? v.toFixed(4) : v.toPrecision(5); }
+function sign(v){ return v > 0 ? "+" : ""; }
+function cls(v){ return v > 0 ? "up" : v < 0 ? "dn" : ""; }
+function dt(t){ return new Date(t).toLocaleString("ru-RU", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }); }
+function esc(s){ return String(s).replace(/[&<>]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;" }[c])); }
+
+/* ---------- server mode ---------- */
+let srvErr = null;
+async function refreshServer(){
+  try {
+    const st = await api("/api/state");
+    const firstLoad = !L.fromServer;
+    S = Object.assign({}, DEFAULTS, st.settings);
+    L = Object.assign(st.live, { fromServer: true });
+    lastPrices = st.prices || {};
+    renderReal(st.real);
+    if (firstLoad || !document.getElementById("set").classList.contains("on")) fillSettings();
+    updateHeader(); renderLive();
+    $("lvDot").classList.toggle("on", !st.lastErr);
+    $("lvState").innerHTML = st.lastErr ? `<span class="dn">Ошибка на сервере: ${esc(st.lastErr)}</span>`
+      : st.lastOk ? `Работает на сервере · проверка ${new Date(st.lastOk).toLocaleTimeString("ru-RU")}` : "Сервер запускается…";
+    srvErr = null;
+  } catch(e){ srvErr = e.message; $("lvDot").classList.remove("on"); $("lvState").textContent = "Нет связи с сервером: " + e.message; }
+}
+function initServerMode(){
+  document.querySelector(".badge").textContent = "Сервер 24/7 · фьючерсы Binance · виртуальные деньги";
+  $("lvStart").style.display = "none"; $("lvStop").style.display = "none"; $("sCopy").style.display = "none";
+  $("lvWake").textContent = "";
+  document.querySelector("#live .note").textContent = "Бот работает на сервере круглосуточно, даже когда эта страница закрыта. Страница обновляется каждые 30 секунд. Настройки, сохранённые здесь или применённые в оптимизаторе, сразу уходят на сервер.";
+  $("lvReset").onclick = async () => {
+    if (!confirm("Сбросить виртуальный счёт и все сделки на сервере?")) return;
+    try { await api("/api/reset", {}); refreshServer(); } catch(e){ alert("Ошибка: " + e.message); }
+  };
+  initReal();
+  initScMode();
+  refreshServer(); setInterval(refreshServer, 30000);
+  $("navScalp").style.display = "";
+  refreshScalper(); setInterval(refreshScalper, 30000);
+}
+async function refreshScalper(){
+  try {
+    const sc = await api("/api/scalper");
+    const age = sc.logAgeSec;
+    $("scState").innerHTML = !sc.installed ? `<span class="warn">Скальпер ещё устанавливается или не найден на сервере.</span>`
+      : age == null ? "Журнала пока нет."
+      : age < 420 ? `<span class="up">● Работает</span> · последний пульс ${Math.round(age)} с назад (пульс раз в 5 минут)`
+      : `<span class="warn">● Пульса нет ${Math.round(age/60)} мин — бот завис или нет потока цен</span>`;
+    $("scReport").textContent = sc.report || "Отчёта пока нет.";
+    renderScMode(sc.mode);
+    $("scLog").textContent = (sc.log || []).slice().reverse().join("\n") || "Пусто.";
+  } catch(e){ $("scState").textContent = "Нет связи с сервером: " + e.message; }
+}
+
+
+
+let SCF = null;
+function renderScMode(m){
+  if (!m) return;
+  const t = { paper: "бумага (paper)", demo: "ДЕМО-СЧЁТ BYBIT", live: "ОСНОВНОЙ СЧЁТ · РЕАЛЬНЫЕ ДЕНЬГИ" };
+  $("scTitle").textContent = "Скальпер Bybit · " + t[m.mode];
+  const k = m.keys || { demo: { hasKeys: m.hasKeys, keyHint: m.keyHint }, live: {} };
+  const d = m.demo || { trades: 0, pnl: 0, need: 20 };
+  const st = m.mode === "live" ? `<span class="dn">● Торгует РЕАЛЬНЫМИ деньгами на основном счёте Bybit</span> (ключ ${esc(k.live.keyHint || "")}).`
+    : m.mode === "demo" ? `<span class="up">● Торгует на демо-счёте Bybit</span> (виртуальные деньги). Ключ ${esc(k.demo.keyHint || "")}.`
+    : `<span class="mut">● Бумажный счёт: на биржу ничего не отправляется.</span>`;
+  const gate = m.mainUnlocked ? `<span class="up">Основной счёт разблокирован</span>: на демо ${d.trades} сделок, итог ${fmt(d.pnl)} USDT.`
+    : `Основной счёт закрыт: на демо ${d.trades}/${d.need} сделок, итог ${fmt(d.pnl)} USDT (нужно ${d.need}+ в плюс).`;
+  $("scModeState").innerHTML = `${st}<br>Ключи: демо ${k.demo.hasKeys ? esc(k.demo.keyHint) : "нет"} · основной ${k.live.hasKeys ? esc(k.live.keyHint) : "нет"}.<br>${gate}`;
+  const net = $("scNet").value, kk = k[net] || {};
+  $("scKey").placeholder = kk.hasKeys ? `сохранён ${kk.keyHint}` : "вставь API Key";
+  $("scSecret").placeholder = kk.hasKeys ? "сохранён" : "вставь Secret Key";
+  $("scDemo").style.display = m.mode === "demo" ? "none" : "";
+  $("scLive").style.display = m.mode === "live" ? "none" : "";
+  $("scLive").disabled = !m.mainUnlocked;
+  $("scPaper").style.display = m.mode === "paper" ? "none" : "";
+  SCM = m;
+}
+let SCM = null;
+async function scSend(extra){
+  const body = Object.assign({ net: $("scNet").value }, extra);
+  if ($("scKey").value.trim()) body.apiKey = $("scKey").value.trim();
+  if ($("scSecret").value.trim()) body.apiSecret = $("scSecret").value.trim();
+  $("scMsg").textContent = "…";
+  try {
+    const r = await api("/api/scalper/mode", body);
+    $("scKey").value = ""; $("scSecret").value = "";
+    renderScMode(r.mode);
+    const c = r.check, nm = body.net === "live" ? "основного счёта" : "демо-счёта";
+    $("scMsg").innerHTML = c ? (c.problems.length ? `<span class="warn">Ключи работают, баланс ${fmt(c.equity)} USDT, но: ${esc(c.problems.join("; "))}</span>` : `<span class="up">Ключи работают. Баланс ${nm} ${fmt(c.equity)} USDT, плечо ${c.leverage}x, всё готово.</span>`)
+      : (body.mode === "paper" ? "Возвращаю на бумагу, перезапуск до минуты" : "Сохранено");
+    if (body.mode === "demo" || body.mode === "live") $("scMsg").innerHTML = `<span class="up">Переключаю, перезапуск бота до минуты. Баланс ${fmt(c.equity)} USDT.</span>`;
+  } catch(e){ $("scMsg").innerHTML = `<span class="dn">${esc(e.message)}</span>`; }
+}
+function scFill(v){
+  for (const [k] of SCF.fields){ const el = $("scf_" + k); if (el && v[k] !== undefined) el.value = v[k]; }
+}
+async function scLoadSettings(){
+  try {
+    SCF = await api("/api/scalper/settings");
+    $("scPresets").innerHTML = Object.entries(SCF.presets).map(([id, p]) => `<button class="btn sec" data-p="${id}">${esc(p.label)}</button>`).join("") + `<span class="mut">готовые наборы</span>`;
+    $("scPresets").querySelectorAll("button").forEach(b => b.onclick = () => { scFill(SCF.presets[b.dataset.p].v); $("scSetMsg").textContent = `Пресет «${SCF.presets[b.dataset.p].label}» подставлен — нажми «Сохранить»`; });
+    $("scForm").innerHTML = SCF.fields.map(([k, label, type, min, max, def, hint]) => `<label title="${esc(hint)}" style="min-width:190px">${esc(label)}` +
+      (type === "sel" ? `<select id="scf_${k}">${min.map(o => `<option>${o}</option>`).join("")}</select>` : `<input id="scf_${k}" type="number" step="any" min="${min}" max="${max}">`) + `</label>`).join("");
+    scFill(SCF.values);
+  } catch(e){ $("scSetMsg").innerHTML = `<span class="dn">${esc(e.message)}</span>`; }
+}
+async function scSaveSettings(){
+  const values = {};
+  for (const [k, , type] of SCF.fields){ const v = $("scf_" + k).value; values[k] = type === "sel" ? v : Number(v); }
+  $("scSetMsg").textContent = "…";
+  try { const r = await api("/api/scalper/settings", { values }); scFill(r.values); $("scSetMsg").innerHTML = `<span class="up">Сохранено. Бот перезапустится с новыми настройками в течение минуты.</span>`; }
+  catch(e){ $("scSetMsg").innerHTML = `<span class="dn">${esc(e.message)}</span>`; }
+}
+function initScMode(){
+  $("scNet").onchange = () => renderScMode(SCM);
+  $("scCheck").onclick = () => scSend({ check: true });
+  $("scDemo").onclick = () => { $("scNet").value = "demo"; if (confirm("Включить скальпер на ДЕМО-счёте Bybit? Деньги виртуальные, но заявки пойдут на демо-биржу.")) scSend({ mode: "demo" }); };
+  $("scLive").onclick = () => {
+    $("scNet").value = "live";
+    const dep = SCF ? SCF.values.allocated_capital : "?";
+    if (!confirm(`Включить скальпер на ОСНОВНОМ счёте Bybit?\n\nЭто РЕАЛЬНЫЕ деньги. Депозит бота ${dep} USDT, убытки будут настоящими. Прошлые результаты на демо не гарантируют прибыль.`)) return;
+    scSend({ mode: "live" });
+  };
+  $("scPaper").onclick = () => { if (confirm("Вернуть скальпер на бумажный счёт? Если на бирже открыта позиция, бот при остановке оставит её со стопом — проверь её на Bybit.")) scSend({ mode: "paper" }); };
+  $("scSaveSet").onclick = scSaveSettings;
+  scLoadSettings();
+}
+/* ---------- real trading panel (server mode only) ---------- */
+function renderReal(ri){
+  if (!ri) return;
+  $("rNet").value = ri.testnet ? "1" : "0";
+  if (document.activeElement !== $("rMax")) $("rMax").value = ri.maxStake;
+  $("rKey").placeholder = ri.hasKeys ? `сохранён ${ri.keyHint}` : "вставь API Key";
+  $("rSecret").placeholder = ri.hasKeys ? "сохранён" : "вставь Secret Key";
+  const where = ri.testnet ? "демо-счёт" : "ОСНОВНОЙ счёт, реальные деньги";
+  $("realState").innerHTML = ri.halted ? `<span class="dn">● Пауза новых входов: ${esc(ri.halted)}</span>`
+    : ri.live ? `<span class="up">● Включена</span> · ${where} · маржа на позицию до ${ri.maxStake} USDT · реальных позиций: ${ri.openReal}`
+    : `<span class="mut">● Выключена — бот торгует виртуальными деньгами.</span>${ri.openReal ? ` Реальных позиций на сопровождении: ${ri.openReal}.` : ""}${ri.hasKeys ? " Ключи сохранены." : " Ключи не заданы."}`;
+  if (ri.demo) $("realState").innerHTML += `<br>${ri.mainUnlocked ? `<span class="up">Основной счёт разблокирован</span>` : "Основной счёт закрыт"}: на демо ${ri.demo.trades}/${ri.demo.need} сделок, итог ${fmt(ri.demo.pnl)} USDT${ri.mainUnlocked ? "" : ` (нужно ${ri.demo.need}+ в плюс)`}.`;
+  const mo = $("rNet").querySelector('option[value="0"]'); if (mo) mo.disabled = !ri.mainUnlocked && ri.testnet;
+  $("rClear").style.display = ri.halted ? "" : "none";
+  $("rOn").style.display = ri.live ? "none" : ""; $("rOff").style.display = ri.live ? "" : "none";
+  const b = document.querySelector(".badge");
+  if (b) b.textContent = ri.live ? (ri.testnet ? "Сервер 24/7 · фьючерсы Binance · ДЕМО-СЧЁТ BINANCE" : "Сервер 24/7 · фьючерсы Binance · РЕАЛЬНЫЕ ДЕНЬГИ") : "Сервер 24/7 · фьючерсы Binance · виртуальные деньги";
+}
+async function realSend(extra){
+  const body = Object.assign({ liveTestnet: $("rNet").value === "1", liveMaxStake: Number($("rMax").value) }, extra);
+  if ($("rKey").value.trim()) body.apiKey = $("rKey").value.trim();
+  if ($("rSecret").value.trim()) body.apiSecret = $("rSecret").value.trim();
+  $("rMsg").textContent = "…";
+  try {
+    const r = await api("/api/live", body);
+    $("rKey").value = ""; $("rSecret").value = "";
+    renderReal(r.info);
+    $("rMsg").textContent = r.available !== undefined ? `Ключи работают. Доступно на фьючерсах: ${r.available} USDT` : "Сохранено";
+    refreshServer();
+  } catch(e){ $("rMsg").innerHTML = `<span class="dn">${esc(e.message)}</span>`; }
+}
+function initReal(){
+  $("realCard").style.display = "";
+  $("rSave").onclick = () => realSend({});
+  $("rCheck").onclick = () => realSend({ check: true });
+  $("rOn").onclick = () => {
+    const main = $("rNet").value === "0";
+    const msg = main
+      ? `Включить торговлю РЕАЛЬНЫМИ ДЕНЬГАМИ на основном счёте Binance?\n\nМаржа до ${$("rMax").value} USDT на позицию, до ${S.maxOpen} позиций, плечо ${S.lev}x. Убытки будут настоящими. Виртуальный счёт будет заменён учётом реальных сделок.`
+      : `Включить торговлю на ДЕМО-счёте Binance? Деньги не настоящие, но ордера пойдут на биржу.`;
+    if (!confirm(msg)) return;
+    realSend({ live: true });
+  };
+  $("rOff").onclick = () => { if (confirm("Выключить реальную торговлю? Открытые реальные позиции бот продолжит сопровождать до закрытия.")) realSend({ live: false }); };
+  $("rClear").onclick = () => realSend({ clearHalt: true });
+}
+/* ---------- init ---------- */
+if (SERVER) initServerMode();
+else { fillSettings(); renderLive(); }
+if (!SERVER && store.get("cb_running", false)){ $("lvState").textContent = "Был запущен до закрытия вкладки. Нажми «Запустить бота», чтобы продолжить."; store.set("cb_running", false); }
+</script>
+</body>
+</html>

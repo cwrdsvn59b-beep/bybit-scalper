@@ -291,3 +291,11 @@ def test_offline_report_and_probe_are_labeled(cfg, tmp_path, monkeypatch):
     probe = run_execution_probe(cfg)
     assert "не доходность" in probe
     assert "Стоп подтверждён до выхода: True" in probe
+
+
+def test_kline_push_with_closed_and_open_rows_keeps_the_close():
+    from bybit_scalper.runner import parse_klines
+
+    row = {"open": "1", "high": "2", "low": "0.5", "close": "1.5", "volume": "3"}
+    rows = parse_klines({"data": [dict(row, start=60_000, confirm=True), dict(row, start=120_000, confirm=False)]})
+    assert [(c.ts, ok) for c, ok in rows] == [(60_000, True), (120_000, False)]

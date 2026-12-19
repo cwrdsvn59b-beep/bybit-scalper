@@ -53,6 +53,26 @@ def parse_kline(message: dict) -> tuple[Candle, bool] | None:
     return candle, bool(row.get("confirm"))
 
 
+def parse_klines(message: dict) -> list[tuple[Candle, bool]]:
+    """Every row of a kline push. Bybit can send the closed candle (confirm=true) and the
+    new open candle in one message; reading only the last row loses every close."""
+    data = message.get("data") or []
+    if isinstance(data, dict):
+        data = [data]
+    out = []
+    for row in data:
+        candle = Candle(
+            ts=int(row["start"]),
+            o=D(row["open"]),
+            h=D(row["high"]),
+            l=D(row["low"]),
+            c=D(row["close"]),
+            v=D(row["volume"]),
+        )
+        out.append((candle, bool(row.get("confirm"))))
+    return out
+
+
 def parse_trades(message: dict) -> list[tuple[Decimal, Decimal, int, str]]:
     prints = []
     for row in message.get("data") or []:
@@ -101,6 +121,10 @@ def take_private_then_public(private_q: PrivateQueue, public_q: queue.Queue, tim
     return private_batch, public_item
 
 
+# Enough for a full UTC day of VWAP plus indicator warm-up; keeps per-update work bounded.
+MAX_BARS = 3000
+
+
 def upsert_candle(bars: list[Candle], candle: Candle) -> None:
     if bars and bars[-1].ts == candle.ts:
         bars[-1] = candle
@@ -108,6 +132,8 @@ def upsert_candle(bars: list[Candle], candle: Candle) -> None:
     if bars and candle.ts < bars[-1].ts:
         return
     bars.append(candle)
+    if len(bars) > MAX_BARS:
+        del bars[: len(bars) - MAX_BARS]
 
 
 class PublicStream:
@@ -141,11 +167,8 @@ class PublicStream:
                 pass
 
     def url(self) -> str:
-        if self.cfg.demo and self.cfg.testnet:
-            host = "stream-demo-testnet.bybit.com"
-        elif self.cfg.demo:
-            host = "stream-demo.bybit.com"
-        elif self.cfg.testnet:
+        # Bybit demo trading has no public stream of its own: market data is the mainnet feed.
+        if self.cfg.testnet:
             host = "stream-testnet.bybit.com"
         else:
             host = "stream.bybit.com"
@@ -364,6 +387,13 @@ def run_testnet(cfg: Settings) -> None:
     _stream_loop(cfg, private=True)
 
 
+def run_demo(cfg: Settings) -> None:
+    """Bybit demo trading (api-demo.bybit.com): virtual funds, real orders on the demo engine."""
+    cfg.testnet = False
+    cfg.demo = True
+    _stream_loop(cfg, private=True)
+
+
 def run_live(cfg: Settings) -> None:
     cfg.testnet = False
     cfg.demo = False
@@ -510,6 +540,7 @@ def _stream_loop_impl(cfg: Settings, private: bool, prepared_broker=None) -> Non
     bars = history
     last_reconcile = time.time()
     last_aux = 0.0
+    last_kline_refresh = 0.0
     public_generation = 0
     private_generation = id(private_ws.ws) if private_ws else None
     recovering_stream = True
@@ -541,6 +572,20 @@ def _stream_loop_impl(cfg: Settings, private: bool, prepared_broker=None) -> Non
                 engine.on_reconnect()
                 recovering_stream = False
             now_wall = time.time()
+            if (not recovering_stream and bars and now_wall - last_kline_refresh >= 20
+                    and int(now_wall * 1000) - (bars[-1].ts + 60_000) > 70_000):
+                # Safety net: if closed candles stop arriving on the stream, backfill them over REST
+                # instead of staying blocked as stale forever.
+                last_kline_refresh = now_wall
+                try:
+                    refreshed = _fetch_public_klines(market_http, cfg)
+                    now_ms = int(time.time() * 1000)
+                    fresh = [bar for bar in refreshed if bar.ts + 60_000 <= now_ms]
+                    if fresh and candles_contiguous(fresh) and fresh[-1].ts > bars[-1].ts:
+                        bars[:] = fresh
+                        log.warning("закрытые свечи не пришли из потока, догружены через REST до %s", fresh[-1].ts)
+                except Exception as exc:
+                    log.warning("не удалось догрузить свечи через REST: %s", exc)
             if private and now_wall - last_reconcile >= 5:
                 engine.reconcile()
                 last_reconcile = time.time()
@@ -581,21 +626,18 @@ def _stream_loop_impl(cfg: Settings, private: bool, prepared_broker=None) -> Non
             if message.get("op") in {"pong", "ping"} or message.get("success") is True:
                 continue
             if topic.startswith("kline"):
-                parsed = parse_kline(message)
-                if parsed is None:
-                    continue
-                candle, confirmed = parsed
-                if confirmed:
-                    if bars and candle.ts > bars[-1].ts + 60_000:
-                        engine.on_disconnect()
-                        recovering_stream = True
-                        book.reset()
-                        stream.request_snapshot()
-                        continue
-                    upsert_candle(bars, candle)
-                    _on_market(engine, bars, book, equity, candle.c, overflow, funding_rate, next_funding, stream)
-                else:
-                    engine.mark = candle.c
+                for candle, confirmed in sorted(parse_klines(message), key=lambda item: item[0].ts):
+                    if confirmed:
+                        if bars and candle.ts > bars[-1].ts + 60_000:
+                            engine.on_disconnect()
+                            recovering_stream = True
+                            book.reset()
+                            stream.request_snapshot()
+                            break
+                        upsert_candle(bars, candle)
+                        _on_market(engine, bars, book, equity, candle.c, overflow, funding_rate, next_funding, stream)
+                    else:
+                        engine.mark = candle.c
             elif topic.startswith("orderbook"):
                 book.apply(message)
                 if book.reset_needed:
@@ -717,7 +759,8 @@ def _public_http(cfg: Settings):
 
     from pybit.unified_trading import HTTP
 
-    return HTTP(testnet=cfg.testnet, demo=cfg.demo, log_requests=False, logging_level=logging_mod.WARNING)
+    # Public market data for demo trading comes from mainnet (same prices as the demo matching engine).
+    return HTTP(testnet=cfg.testnet, demo=False, log_requests=False, logging_level=logging_mod.WARNING)
 
 
 def _fetch_public_klines(session, cfg: Settings) -> list[Candle]:

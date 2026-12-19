@@ -248,13 +248,17 @@ class PybitBroker:
             max_qty=min(D(lot["maxOrderQty"]), D(lot["maxMktOrderQty"])),
         )
         self.instrument = instrument
-        fees_resp = self._call("get_fee_rates", category=self.cfg.category, symbol=self.cfg.symbol)
-        fee_row = ((fees_resp.get("result") or {}).get("list") or [{}])[0]
-        fees = Fees(
-            maker=D(fee_row["makerFeeRate"]),
-            taker=D(fee_row["takerFeeRate"]),
-            source="bybit-api",
-        )
+        if self.cfg.demo:
+            # /v5/account/fee-rate is not available on the demo domain; use the configured base rates.
+            fees = self.cfg.fallback_fees()
+        else:
+            fees_resp = self._call("get_fee_rates", category=self.cfg.category, symbol=self.cfg.symbol)
+            fee_row = ((fees_resp.get("result") or {}).get("list") or [{}])[0]
+            fees = Fees(
+                maker=D(fee_row["makerFeeRate"]),
+                taker=D(fee_row["takerFeeRate"]),
+                source="bybit-api",
+            )
         equity = self.account_equity()
         self._assert_account_safe()
         return instrument, fees, equity, server_ms
@@ -268,6 +272,11 @@ class PybitBroker:
         return equity
 
     def account_identity(self) -> str:
+        if self.cfg.demo:
+            # /v5/user/query-api is not available on the demo domain; lock on a hash of the key instead.
+            import hashlib
+
+            return "demo-" + hashlib.sha256(self.session.api_key.encode()).hexdigest()[:16]
         response = self._call("get_api_key_information")
         uid = (response.get("result") or {}).get("userID")
         if response.get("retCode", 0) != 0 or uid is None or not str(uid).isdigit() or int(uid) <= 0:

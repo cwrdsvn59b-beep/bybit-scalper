@@ -69,6 +69,9 @@ def evaluate(bars: list[Candle], cfg: Settings) -> Decision:
     if long_trend == short_trend:
         return Decision(False, "нет направления 5m или VWAP")
     side = Side.LONG if long_trend else Side.SHORT
+    allowed = getattr(cfg, "direction", "both")
+    if allowed != "both" and allowed != ("long" if side is Side.LONG else "short"):
+        return Decision(False, "направление отключено в настройках")
 
     closes_1 = [bar.c for bar in bars]
     ema20 = ema(closes_1, cfg.ema_fast)
